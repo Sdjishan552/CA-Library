@@ -13,4 +13,4 @@ export function randomView(app,days,{esc,mix,points,fullDate,open}){
   app.querySelector('#r-next').onclick=()=>{if(++n<deck.length)return draw();randomView(app,days,{esc,mix,points,fullDate,open})};
  };
  draw();
-}
+} 
