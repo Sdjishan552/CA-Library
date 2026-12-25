@@ -1,6 +1,7 @@
 import {firebaseConfig,OWNER_EMAIL,RECAPTCHA_KEY} from './config.js';
 import {quizView} from './quiz.js';
 import {exportView} from './export.js';
+import {randomView} from './random.js';
 const F='https://www.gstatic.com/firebasejs/13.5.1/firebase-';
 const [{initializeApp},A,D,K]=await Promise.all(['app','auth','firestore','app-check'].map(n=>import(F+n+'.js')));
 const fb=initializeApp(firebaseConfig);
@@ -29,7 +30,7 @@ A.onAuthStateChanged(auth,u=>{
  };
  D.onSnapshot(col('days'),{source:'cache'},s=>{days=s.docs.map(d=>d.data()).filter(d=>d.date&&Array.isArray(d.items)).sort((a,b)=>a.date.localeCompare(b.date));if(view==='library'||view==='search'||view==='saved')go(view);if(first){first=false;sync(s.empty)}},e=>toast(e.message));
 });
-function go(v){view=v;document.body.classList.remove('reading');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),export:()=>exportView(app,days,toast)})[v]()}
+function go(v){view=v;document.body.classList.remove('reading');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),export:()=>exportView(app,days,toast),random:()=>randomView(app,days,{esc,mix,points,fullDate,open:read})})[v]()}
 nav.onclick=e=>{const b=e.target.closest('button[data-v]');if(b)go(b.dataset.v)};
 
 const nice=d=>new Date(d+'T12:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'});
@@ -42,7 +43,7 @@ function library(){
  ${days.length?(()=>{const months=[...new Set(days.map(d=>nice(d.date)))];if(!months.includes(month))month=months[months.length-1];return `<div class="month-bar"><select id="month" class="field" aria-label="Month">${months.map(m=>`<option ${m===month?'selected':''}>${m}</option>`).join('')}</select><button id="sync">Sync</button></div><div class="day-grid">${days.filter(d=>nice(d.date)===month).map(d=>`<button class="day-card" data-d="${d.date}"><span class="day-month">${new Date(d.date+'T12:00').toLocaleDateString('en-IN',{weekday:'short'})}</span><span class="day-number">${+d.date.slice(8)}</span><small>${d.items.length} topics</small></button>`).join('')}</div>`})():`<div class="empty"><div class="empty-mark">＋</div><h2>Your library starts here</h2><p>Add a current affairs PDF to turn it into a dated, readable edition. Your saved notes will stay in your account.</p><button class="primary" id="first-pdf">Add your first PDF</button></div>`}`);
  $('#jump')?.addEventListener('change',e=>{const d=days.find(x=>x.date===e.target.value);d?read(d):toast('No edition saved for that date.')});
  $('#open-latest')?.addEventListener('click',()=>read(latest));
- $('#surprise').onclick=()=>{const all=days.flatMap(d=>d.items.map((x,i)=>[d,i+1]));if(all.length)read(...all[Math.random()*all.length|0])};
+ $('#surprise').onclick=()=>go('random');
  app.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
  $('#month')?.addEventListener('change',e=>{month=e.target.value;library()});
  $('#sync')?.addEventListener('click',()=>sync(true));
