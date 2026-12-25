@@ -152,9 +152,28 @@ nav .brand span{display:none}}
 .export-actions{display:flex;gap:8px;flex-wrap:wrap}
 
 /* random revision */
-.random,.random-actions{max-width:720px;margin-left:auto;margin-right:auto}
-.random{margin-top:0}
-.random-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.random-date{background:#eef1ff;color:#3457e0;font-weight:700;border-radius:99px;padding:4px 14px}
-.random h1{margin:14px 0 6px;font-size:1.35rem}
-.random-actions{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.random-date{display:inline-block;background:#eef1ff;color:#3457e0;font-weight:700;border-radius:99px;padding:2px 14px;margin-right:8px}
+/* home fills the window */
+nav:not([hidden])+main:has(.home){max-width:1180px}
+body:has(.home) nav{padding-left:max(20px,calc(50% - 570px));padding-right:max(20px,calc(50% - 570px))}
+.home{display:flex;flex-direction:column;height:100%}
+.home>*{flex:none}
+.home>.dash,.home>.empty{flex:1 0 0;min-height:300px;margin:0}
+.home>.empty{display:flex;flex-direction:column;justify-content:center;align-items:center}
+.dash{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:12px}
+.panel{display:flex;flex-direction:column;min-height:0;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px}
+.panel h2{font-size:1.05rem;margin:0 0 8px}
+.cal{flex:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:auto;grid-auto-rows:minmax(28px,1fr);gap:4px}
+.cal-head{text-align:center;font-size:.75rem;color:var(--mute);font-weight:600}
+.cal-day{display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:10px;padding:2px;color:#9aa1b8;background:#f7f8fc;line-height:1.3;border:0;min-width:0}
+.cal-day.has{background:#3457e0;color:#fff}
+.cal-day small{color:inherit;font-size:.65rem}
+.heads{flex:1;min-height:0;overflow:auto}
+.heads button{display:flex;gap:12px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 4px;font-weight:500;line-height:1.45}
+.heads span{color:#3457e0;font-weight:700;min-width:1.5em}
+.panel .month-bar{margin-bottom:6px}.panel .month-bar>*{padding-top:5px;padding-bottom:5px}
+@media(max-width:799px){
+nav button{white-space:nowrap;font-size:.7rem}
+.home{height:auto}
+.home>.dash{flex:none;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto}
+.cal{grid-auto-rows:48px}.cal-day small{display:none}.heads{overflow:visible}}
