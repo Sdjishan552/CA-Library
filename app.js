@@ -1,6 +1,8 @@
 import {firebaseConfig,OWNER_EMAIL,RECAPTCHA_KEY} from './config.js';
 import {quizView} from './quiz.js';
-import {boosterView} from './booster.js';
+import {boosterView,autoUpdate} from './booster.js';
+import {exportView} from './export.js';
+import {homeView} from './home.js';
 const F='https://www.gstatic.com/firebasejs/13.5.1/firebase-';
 const [{initializeApp},A,D,K]=await Promise.all(['app','auth','firestore','app-check'].map(n=>import(F+n+'.js')));
 const fb=initializeApp(firebaseConfig);
@@ -11,13 +13,14 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
 const mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const toast=m=>{const t=$('#toast');t.textContent=m;t.className='toast on';clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.className='toast',3500)};
 const col=n=>D.collection(db,'users',auth.currentUser.uid,n);
-let days=[], view='library', month='', sync=()=>{};
+let days=[], view='library', sync=()=>{};
 const show=h=>{app.innerHTML=h;scrollTo(0,0)};
 const busy=m=>show(`<div class="spin"></div><p style="text-align:center">${m}</p>`);
 
 A.onAuthStateChanged(auth,u=>{
   if(u&&u.email!==OWNER_EMAIL){A.signOut(auth);return toast('This app is private.')}
  nav.hidden=!u;
+ if(u)autoUpdate();
  if(!u){show(`<section class="welcome"><div class="welcome-copy"><span class="eyebrow">Your personal study desk</span><h1>Make current affairs easier to revisit.</h1><p>Keep each day’s notes in one calm, searchable library. Sign in to open your study space.</p><button id="in" class="primary">Continue with Google</button></div><div class="welcome-action"><img src="icon-192.png" alt="CA Library"></div></section>`);
   $('#in').onclick=()=>A.signInWithPopup(auth,new A.GoogleAuthProvider()).catch(e=>toast(e.message));return}
  const KEY='ca-sync-'+u.uid;let first=true;
@@ -29,26 +32,11 @@ A.onAuthStateChanged(auth,u=>{
  };
  D.onSnapshot(col('days'),{source:'cache'},s=>{days=s.docs.map(d=>d.data()).filter(d=>d.date&&Array.isArray(d.items)).sort((a,b)=>a.date.localeCompare(b.date));if(view==='library'||view==='search'||view==='saved')go(view);if(first){first=false;sync(s.empty)}},e=>toast(e.message));
 });
-function go(v){view=v;document.body.classList.remove('reading');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc)})[v]()}
+function go(v){view=v;document.body.classList.remove('reading');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast)})[v]()}
 nav.onclick=e=>{const b=e.target.closest('button[data-v]');if(b)go(b.dataset.v)};
 
-const nice=d=>new Date(d+'T12:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'});
 const fullDate=d=>new Date(d+'T12:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
-function library(){
- const total=days.reduce((t,d)=>t+d.items.length,0),latest=days[days.length-1];
- const starred=days.reduce((t,d)=>t+d.items.filter(x=>x.bookmarked).length,0),hour=new Date().getHours();
- show(`<header class="hero"><div><h1>Good ${hour<12?'morning':hour<17?'afternoon':'evening'}</h1><p>${latest?`Your latest edition is ${fullDate(latest.date)}.`:'Add your first PDF to begin.'}</p>${latest?'<button id="open-latest">Read latest edition</button>':''}</div><img src="icon-192.png" alt=""></header>
- <section class="tiles"><button data-go="library"><strong>${days.length}</strong>Study days</button><button data-go="search"><strong>${total}</strong>Topics to search</button><button data-go="saved"><strong>${starred}</strong>Saved for revision</button><button id="surprise" ${total?'':'disabled'}><strong>?</strong>Revise a random topic</button><button data-go="booster"><strong>★</strong>Static Booster</button></section>
- ${days.length?(()=>{const months=[...new Set(days.map(d=>nice(d.date)))];if(!months.includes(month))month=months[months.length-1];return `<div class="month-bar"><select id="month" class="field" aria-label="Month">${months.map(m=>`<option ${m===month?'selected':''}>${m}</option>`).join('')}</select><button id="sync">Sync</button></div><div class="day-grid">${days.filter(d=>nice(d.date)===month).map(d=>`<button class="day-card" data-d="${d.date}"><span class="day-month">${new Date(d.date+'T12:00').toLocaleDateString('en-IN',{weekday:'short'})}</span><span class="day-number">${+d.date.slice(8)}</span><small>${d.items.length} topics</small></button>`).join('')}</div>`})():`<div class="empty"><div class="empty-mark">＋</div><h2>Your library starts here</h2><p>Add a current affairs PDF to turn it into a dated, readable edition. Your saved notes will stay in your account.</p><button class="primary" id="first-pdf">Add your first PDF</button></div>`}`);
- $('#jump')?.addEventListener('change',e=>{const d=days.find(x=>x.date===e.target.value);d?read(d):toast('No edition saved for that date.')});
- $('#open-latest')?.addEventListener('click',()=>read(latest));
- $('#surprise').onclick=()=>{const all=days.flatMap(d=>d.items.map((x,i)=>[d,i+1]));if(all.length)read(...all[Math.random()*all.length|0])};
- app.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
- $('#month')?.addEventListener('change',e=>{month=e.target.value;library()});
- $('#sync')?.addEventListener('click',()=>sync(true));
- $('#add-top')?.addEventListener('click',()=>go('add'));$('#first-pdf')?.addEventListener('click',()=>go('add'));
- app.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>read(days.find(d=>d.date===b.dataset.d)));
-}
+function library(){homeView(app,days,{esc,read,go,sync});scrollTo(0,0)}
 const points=x=>`<ol class="note-points">${(x.points||[]).map(p=>{const m=p.match(/^([^:]{2,40}):\s+(.*)$/),parts=(m?m[2]:p).split(/;\s+/);return `<li>${m?`<strong>${esc(m[1])}</strong>`:''}${parts.length>1?`${esc(parts[0])}<ul>${parts.slice(1).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:esc(parts[0])}</li>`}).join('')}</ol>`;
 const card=(x,i,date)=>`<article class="card note"><header class="note-head"><span class="note-num">${String(i+1).padStart(2,'0')}</span><h2>${esc(x.title)}</h2></header>${date?`<div class="note-meta">${fullDate(date)}</div>`:''}${points(x)}</article>`;
 function search(){
