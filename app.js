@@ -30,17 +30,26 @@ A.onAuthStateChanged(auth,u=>{
  };
  D.onSnapshot(col('days'),{source:'cache'},s=>{days=s.docs.map(d=>d.data()).filter(d=>d.date&&Array.isArray(d.items)).sort((a,b)=>a.date.localeCompare(b.date));if(view==='library'||view==='search'||view==='saved')go(view);if(first){first=false;sync(s.empty)}},e=>toast(e.message));
 });
-function go(v){view=v;document.body.classList.remove('reading');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),export:()=>exportView(app,days,toast),random:()=>randomView(app,days,{esc,mix,points,fullDate,open:read})})[v]()}
+function go(v){view=v;document.body.classList.remove('reading');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),export:()=>exportView(app,days,toast),random:()=>randomView(app,days,{esc,mix,points,fullDate,curl,fit,loadImage:loadTopicImage,open:read,back:()=>go('library'),setFlip:f=>flip=f})})[v]()}
 nav.onclick=e=>{const b=e.target.closest('button[data-v]');if(b)go(b.dataset.v)};
 
 const nice=d=>new Date(d+'T12:00').toLocaleDateString('en-IN',{month:'long',year:'numeric'});
 const fullDate=d=>new Date(d+'T12:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+function dashboard(){
+ const months=[...new Set(days.map(d=>nice(d.date)))];if(!months.includes(month))month=months[months.length-1];
+ const list=days.filter(d=>nice(d.date)===month),top=list[list.length-1];
+ const [y,m]=top.date.split('-').map(Number),blank=(new Date(y,m-1,1).getDay()+6)%7,count=new Date(y,m,0).getDate();
+ const cells=Array.from({length:count},(_,k)=>{const d=list.find(x=>+x.date.slice(8)===k+1);return d?`<button class="cal-day has" data-d="${d.date}"><b>${k+1}</b><small>${d.items.length} topics</small></button>`:`<span class="cal-day"><b>${k+1}</b></span>`}).join('');
+ return `<div class="dash"><section class="panel"><div class="month-bar"><select id="month" class="field" aria-label="Month">${months.map(v=>`<option ${v===month?'selected':''}>${v}</option>`).join('')}</select><button id="sync">Sync</button></div><div class="cal">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(w=>`<span class="cal-head">${w}</span>`).join('')}${'<span></span>'.repeat(blank)}${cells}</div></section>
+ <section class="panel"><h2>Headlines · ${fullDate(top.date)}</h2><div class="heads">${top.items.map((x,i)=>`<button data-head="${top.date}" data-topic="${i+1}"><span>${i+1}</span>${esc(x.title)}</button>`).join('')}</div></section></div>`;
+}
 function library(){
  const total=days.reduce((t,d)=>t+d.items.length,0),latest=days[days.length-1];
  const starred=days.reduce((t,d)=>t+d.items.filter(x=>x.bookmarked).length,0),hour=new Date().getHours();
- show(`<header class="hero"><div><h1>Good ${hour<12?'morning':hour<17?'afternoon':'evening'}</h1><p>${latest?`Your latest edition is ${fullDate(latest.date)}.`:'Add your first PDF to begin.'}</p>${latest?'<button id="open-latest">Read latest edition</button>':''}</div><img src="icon-192.png" alt=""></header>
+ show(`<div class="home"><header class="hero"><div><h1>Good ${hour<12?'morning':hour<17?'afternoon':'evening'}</h1><p>${latest?`Your latest edition is ${fullDate(latest.date)}.`:'Add your first PDF to begin.'}</p>${latest?'<button id="open-latest">Read latest edition</button>':''}</div><img src="icon-192.png" alt=""></header>
  <section class="tiles"><button data-go="library"><strong>${days.length}</strong>Study days</button><button data-go="search"><strong>${total}</strong>Topics to search</button><button data-go="saved"><strong>${starred}</strong>Saved for revision</button><button id="surprise" ${total?'':'disabled'}><strong>?</strong>Revise a random topic</button></section>
- ${days.length?(()=>{const months=[...new Set(days.map(d=>nice(d.date)))];if(!months.includes(month))month=months[months.length-1];return `<div class="month-bar"><select id="month" class="field" aria-label="Month">${months.map(m=>`<option ${m===month?'selected':''}>${m}</option>`).join('')}</select><button id="sync">Sync</button></div><div class="day-grid">${days.filter(d=>nice(d.date)===month).map(d=>`<button class="day-card" data-d="${d.date}"><span class="day-month">${new Date(d.date+'T12:00').toLocaleDateString('en-IN',{weekday:'short'})}</span><span class="day-number">${+d.date.slice(8)}</span><small>${d.items.length} topics</small></button>`).join('')}</div>`})():`<div class="empty"><div class="empty-mark">＋</div><h2>Your library starts here</h2><p>Add a current affairs PDF to turn it into a dated, readable edition. Your saved notes will stay in your account.</p><button class="primary" id="first-pdf">Add your first PDF</button></div>`}`);
+ ${days.length?dashboard():`<div class="empty"><div class="empty-mark">＋</div><h2>Your library starts here</h2><p>Add a current affairs PDF to turn it into a dated, readable edition. Your saved notes will stay in your account.</p><button class="primary" id="first-pdf">Add your first PDF</button></div>`}</div>`);
+ app.querySelectorAll('[data-head]').forEach(b=>b.onclick=()=>read(days.find(d=>d.date===b.dataset.head),+b.dataset.topic));
  $('#jump')?.addEventListener('change',e=>{const d=days.find(x=>x.date===e.target.value);d?read(d):toast('No edition saved for that date.')});
  $('#open-latest')?.addEventListener('click',()=>read(latest));
  $('#surprise').onclick=()=>go('random');
@@ -116,7 +125,7 @@ async function saveExtraPoint(day,index,text){
  catch(e){item.extraPoints.pop();console.error(e);toast('Could not save your point. Check your connection and retry.')}
 }
 let flip=()=>{};
-addEventListener('keydown',e=>{if(view==='read'&&!e.target.closest('input,textarea')){if(e.key==='ArrowRight')flip(1);if(e.key==='ArrowLeft')flip(-1)}});
+addEventListener('keydown',e=>{if((view==='read'||view==='random')&&!e.target.closest('input,textarea')){if(e.key==='ArrowRight')flip(1);if(e.key==='ArrowLeft')flip(-1)}});
 function curl(book,src,fwd,done){
  const N=14,W=book.clientWidth,H=book.offsetHeight,w=W/N,leaf=document.createElement('div'),strips=[];
  leaf.className='leaf';leaf.inert=true;leaf.style.height=H+'px';
