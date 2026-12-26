@@ -16,6 +16,7 @@ const col=n=>D.collection(db,'users',auth.currentUser.uid,n);
 let days=[], view='library', sync=()=>{};
 const show=h=>{app.innerHTML=h;scrollTo(0,0)};
 const busy=m=>show(`<div class="spin"></div><p style="text-align:center">${m}</p>`);
+const acceptDays=s=>{days=s.docs.map(d=>d.data()).filter(d=>d.date&&Array.isArray(d.items)).sort((a,b)=>a.date.localeCompare(b.date));if(view==='library'||view==='search'||view==='saved')go(view)};
 
 A.onAuthStateChanged(auth,u=>{
   if(u&&u.email!==OWNER_EMAIL){A.signOut(auth);return toast('This app is private.')}
@@ -23,14 +24,11 @@ A.onAuthStateChanged(auth,u=>{
  if(u)autoUpdate();
  if(!u){show(`<section class="welcome"><div class="welcome-copy"><span class="eyebrow">Your personal study desk</span><h1>Make current affairs easier to revisit.</h1><p>Keep each day’s notes in one calm, searchable library. Sign in to open your study space.</p><button id="in" class="primary">Continue with Google</button></div><div class="welcome-action"><img src="icon-192.png" alt="CA Library"></div></section>`);
   $('#in').onclick=()=>A.signInWithPopup(auth,new A.GoogleAuthProvider()).catch(e=>toast(e.message));return}
- const KEY='ca-sync-'+u.uid;let first=true;
  sync=async force=>{
-  let last=0;try{last=+localStorage.getItem(KEY)||0}catch{}
-  if(!force&&Date.now()-last<216e5)return;
-  try{await D.getDocsFromServer(col('days'));try{localStorage.setItem(KEY,Date.now())}catch{}if(force)toast('Library is up to date.')}
-  catch(e){toast('Could not sync. Showing the copy on this device.')}
+  try{const snapshot=await D.getDocsFromServer(col('days'));acceptDays(snapshot);if(force)toast('Library is up to date.')}
+  catch(e){console.error('Firestore server sync failed:',e);toast('Could not sync. Check your connection and sign-in.')}
  };
- D.onSnapshot(col('days'),{source:'cache'},s=>{days=s.docs.map(d=>d.data()).filter(d=>d.date&&Array.isArray(d.items)).sort((a,b)=>a.date.localeCompare(b.date));if(view==='library'||view==='search'||view==='saved')go(view);if(first){first=false;sync(s.empty)}},e=>toast(e.message));
+ D.onSnapshot(col('days'),s=>acceptDays(s),e=>{console.error('Firestore listener failed:',e);toast('Could not load live library updates: '+e.message)});
 });
 function go(v){view=v;document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast)})[v]()}
 nav.onclick=e=>{const b=e.target.closest('button[data-v]');if(b)go(b.dataset.v)};
