@@ -175,16 +175,72 @@ function read(d,start=0){view='read';document.body.classList.add('reading');
 }
 
 // ---- PDF reading: keeps English lines only ----
+const dateStep=(date,amount)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return '';const [y,m,d]=date.split('-').map(Number);return new Date(Date.UTC(y,m-1,d+amount)).toISOString().slice(0,10)};
+const examLine=raw=>{
+ let line=String(raw||'').replace(/[\u0900-\u097F].*$/u,'').replace(/[\u200b-\u200f\ufeff]/g,'');
+ line=line.replace(/LIVE CURRENT AFFAIRS BY.*?(?=LIVE AT|$)/gi,' ').replace(/LIVE AT\s+\d{1,2}:\d{2}(?:\s*[AP]M)?/gi,' ');
+ if(/\bLIVE\b/i.test(line))line=line.slice(0,line.search(/\bLIVE\b/i));
+ line=line.replace(/\bRevision\s*\/?\s*/gi,' ').replace(/\bLIVE\b/gi,' ').replace(/\b(\d{1,3})(?:\s+\1){1,5}\b/g,' ').replace(/\s+/g,' ').trim();
+ line=line.replace(/(?:\s+\d{1,3}){2,}\s*$/,'').trim();
+ line=line.replace(/(?:^|\s)(\d{1,2})(?:\s+\1){1,5}\s*$/,'').trim();
+ if(!line||/^(?:\d{1,3}\s*)+$/.test(line)||/^(?:Important Days|Economy & Banking News)\s*\/?$/i.test(line))return '';
+ return line;
+};
+function examTopics(lines,pages=[],linePages=[]){
+ const headlines=[];let inGlance=false,current=-1;
+ for(const raw of lines){
+  const line=examLine(raw);if(/TODAY['’]S NEWS AT A GLANCE/i.test(line)){inGlance=true;continue}
+  if(!inGlance)continue;
+  const m=line.match(/^(\d{1,2})[.)]\s*(.+)$/);
+  if(m&&+m[1]===headlines.length+1&&headlines.length<30){headlines.push(m[2]);current=headlines.length-1;continue}
+  if(current>=0&&line&&!/^\d{1,2}$/.test(line)&&!/^Q\./i.test(line)&&!/LIVE CURRENT AFFAIRS|LIVE AT|Key Points for Exams|Important Points/i.test(line))headlines[current]+=' '+line;
+  if(headlines.length&&/^Important Points:/i.test(line))break;
+ }
+ const groups=[],groupPages=[];
+ for(let i=0;i<lines.length;i++){
+  if(!/Key Points for Exams\s*:/i.test(examLine(lines[i])))continue;
+  groupPages.push(linePages[i]??-1);
+  const points=[];
+  for(let j=i+1;j<lines.length&&j<i+35;j++){
+   const raw=String(lines[j]||''),line=examLine(raw);
+   if(/Key Points for Exams\s*:/i.test(line))break;
+   if(/(?:^|\s)(?:Q\.|Question\b)/i.test(line)||/^Important Points\s*:/i.test(line))break;
+   if(!line||/[\u0900-\u097F]/u.test(raw)||/^(?:A\.|B\.|C\.|D\.)/i.test(line))continue;
+   const field=line.match(/^([^:]{2,65}):\s*(.+)$/);
+   if(field&&!/^(?:Q\.|A\.|B\.|C\.|D\.)/i.test(field[1].trim())){points.push(`${field[1].trim()}: ${field[2].trim()}`);continue}
+   const bullet=line.match(/^[•●▪◦‣-]\s*(.{3,180})$/);
+   if(bullet)points.push(bullet[1].trim());
+  }
+  const unique=[...new Set(points.map(p=>p.replace(/\s+/g,' ').trim()))];
+  if(unique.length)groups.push(unique);
+ }
+ const pageTitle=pageIndex=>{
+  for(let p=pageIndex-1;p>=0;p--){
+   const raw=pages[p]||[],joined=raw.join(' ');
+   if(/(?:Important|Key) Points|\bQ\.|\b[A-D][.)]\s|LIVE CURRENT AFFAIRS|TODAY['’]S NEWS/i.test(joined))continue;
+   const candidates=raw.map(examLine).filter(line=>line.length>3&&line.length<150&&!/^[\d\s.,/()-]+$/.test(line)&&!/:\s/.test(line)&&!/^\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)/i.test(line));
+   if(candidates.length&&candidates.length<=5)return candidates.join(' ').replace(/\s+/g,' ').trim();
+  }
+  return '';
+ };
+ return groups.map((points,i)=>({title:(headlines[i]||pageTitle(groupPages[i])||`Current affairs topic ${i+1}`).replace(/\s+/g,' ').trim(),points}));
+}
+function dateFromText(text){
+ const m=String(text||'').match(/(?:^|[^\d])(\d{1,2})[\s_-]+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)[\s_-]+(20\d{2})(?:[^\d]|$)/i);
+ if(!m)return '';const month='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(m[2].slice(0,3).toLowerCase())+1;
+ return `${m[3]}-${String(month).padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+}
 async function parse(file){
  const P='https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
  const pdf=await import(P+'pdf.min.mjs');pdf.GlobalWorkerOptions.workerSrc=P+'pdf.worker.min.mjs';
- const doc=await pdf.getDocument({data:await file.arrayBuffer()}).promise, lines=[];
+ const doc=await pdf.getDocument({data:await file.arrayBuffer()}).promise, lines=[],pages=[],linePages=[];
  for(let n=1;n<=doc.numPages;n++){
   const rows=[];
   for(const t of (await (await doc.getPage(n)).getTextContent()).items){
    if(!t.str.trim())continue;const y=t.transform[5];
    let r=rows.find(r=>Math.abs(r.y-y)<4);if(!r)rows.push(r={y,c:[]});r.c.push(t)}
-  rows.sort((a,b)=>b.y-a.y).forEach(r=>lines.push(r.c.sort((a,b)=>a.transform[4]-b.transform[4]).map(t=>t.str).join(' ').replace(/\s+/g,' ').trim()));
+  const page=rows.sort((a,b)=>b.y-a.y).map(r=>r.c.sort((a,b)=>a.transform[4]-b.transform[4]).map(t=>t.str).join(' ').replace(/\s+/g,' ').trim());
+  pages.push(page);lines.push(...page);linePages.push(...page.map(()=>n-1));
  }
  const items=[];let cur;
  for(const raw of lines){
@@ -200,13 +256,28 @@ async function parse(file){
   else cur.title+=' '+l;
  }
  for(const item of items){item.title=item.title.replace(/\s+/g,' ').trim();item.points=item.points.map(p=>p.replace(/\s+/g,' ').trim()).filter(Boolean)}
+ const examFormat=/Key Points for Exams\s*:/i.test(lines.join(' '));
+ if(examFormat){
+  const examItems=examTopics(lines,pages,linePages);
+  if(examItems.length)return {date:dateFromText(file.name)||dateFromText(lines.join(' ')),items:examItems,format:'exam-key-points'};
+ }
  const m=lines.join(' ').match(/(\d{1,2}) (January|February|March|April|May|June|July|August|September|October|November|December) (\d{4})/i);
- let date='';if(m){const mo='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(m[2].slice(0,3).toLowerCase())+1;date=`${m[3]}-${String(mo).padStart(2,'0')}-${m[1].padStart(2,'0')}`}
+ let date=dateFromText(file.name)||'';if(!date&&m){const mo='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(m[2].slice(0,3).toLowerCase())+1;date=`${m[3]}-${String(mo).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`}
  return {date,items};
 }
 function add(){
  show(`<div class="page-head"><div><span class="eyebrow">Build your library</span><h1>Add a daily PDF</h1><p>We’ll extract the English notes and arrange them into a readable edition.</p></div></div><section class="card upload-card"><div class="upload-zone" id="drop"><div><div class="upload-icon">↑</div><h2>Drop your PDF here</h2><p>or choose a file from your device</p><button class="secondary choose" type="button">Choose PDF</button></div><input type="file" id="f" accept="application/pdf"></div><div class="upload-foot"><span>PDF files only</span><span>·</span><span>Files are read in your browser</span></div></section><div id="pre"></div>`);
+ const manual=document.createElement('button');manual.type='button';manual.className='secondary manual-news-launch';manual.textContent='＋ Add news manually';app.querySelector('.upload-card').after(manual);
  const input=$('#f'),zone=$('#drop');
+ manual.onclick=()=>{
+  const pre=$('#pre'),today=new Date().toISOString().slice(0,10);
+  pre.innerHTML=`<section class="card manual-news"><div class="manual-news-heading"><div><span class="eyebrow">Add one item without a PDF</span><h2>News entry</h2></div><button class="quiet" type="button" id="manual-cancel">Cancel</button></div><form id="manual-news-form"><label for="manual-date">Edition date</label><input type="date" id="manual-date" value="${today}" required><label for="manual-title">News title</label><input id="manual-title" maxlength="240" placeholder="Enter the headline" required><label for="manual-points">Exam points <small>one point per line</small></label><textarea id="manual-points" rows="7" maxlength="6000" placeholder="Add the key facts you want to remember"></textarea><div class="manual-news-actions"><small>If this date already has an edition, the news will be added to it.</small><button class="primary" type="submit">Save news</button></div></form></section>`;
+  $('#manual-cancel').onclick=()=>{pre.innerHTML=''};
+  $('#manual-news-form').onsubmit=async e=>{e.preventDefault();const date=$('#manual-date').value,title=$('#manual-title').value.trim(),points=$('#manual-points').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!date||!title)return toast('Enter a date and news title.');busy('Saving news…');
+   try{const existing=days.find(d=>d.date===date),item={title,points};if(existing)await D.updateDoc(D.doc(col('days'),date),{items:[...existing.items,item]});else await D.setDoc(D.doc(col('days'),date),{date,items:[item]});toast(`News added to ${fullDate(date)}.`);go('library')}
+   catch(error){console.error(error);go('add');toast('Could not save this news. Check your connection and try again.')}
+  };
+ };
  input.onchange=e=>{if(e.target.files?.[0])preview(e.target.files[0])};
  ['dragenter','dragover'].forEach(type=>zone.addEventListener(type,e=>{e.preventDefault();zone.classList.add('drag')}));
  ['dragleave','drop'].forEach(type=>zone.addEventListener(type,e=>{e.preventDefault();zone.classList.remove('drag')}));
@@ -216,21 +287,42 @@ function add(){
   const pre=$('#pre');pre.innerHTML='<div class="spin"></div><p class="loading-copy">Reading the PDF and arranging its topics…</p>';
   try{
    const r=await parse(file);if(!r.items.length)throw Error('No English topics were found in this PDF.');
-   let editing=false,editionDate=r.date||new Date().toISOString().slice(0,10);
+   let editing=false,editionDate=r.date||new Date().toISOString().slice(0,10),mergeTo={};
+   const previousEdition=()=>days.find(d=>d.date===dateStep(editionDate,-1))||null;
+   const mergeControl=(i,previous)=>previous?`<label class="merge-control">Save this topic <select data-merge="${i}"><option value="" ${mergeTo[i]?'':'selected'}>in this edition</option>${previous.items.map((x,j)=>`<option value="${j}" ${String(mergeTo[i])===String(j)?'selected':''}>with ${esc(x.title)}</option>`).join('')}</select></label>`:'';
    const rememberDate=()=>{if($('#dt'))editionDate=$('#dt').value};
    const syncEdits=()=>{if(!editing)return;pre.querySelectorAll('.edit-topic').forEach(el=>{const i=+el.dataset.i;r.items[i].title=el.querySelector('.edit-title').value.trim();r.items[i].points=el.querySelector('.edit-points').value.split(/\r?\n/).map(p=>p.replace(/^\s*[•●▪◦‣-]\s*/,'').trim()).filter(Boolean)})};
    const drawPreview=()=>{
     pre.innerHTML=`<div class="preview-top"><div><span class="eyebrow">Review before saving</span><h2>${esc(file.name)}</h2><p>${r.items.length} topics found · English text only</p></div><button class="quiet" id="clear-preview">Choose another</button></div><div class="preview-tools"><label class="field-label" for="dt">Edition date</label><input class="field" type="date" id="dt" value="${editionDate}"><div class="preview-tool-buttons"><button class="secondary" id="toggle-edit">${editing?'Done editing':'Edit all extracted text'}</button><button class="secondary" id="add-topic">＋ Add a topic</button></div><p class="edit-hint">Correct headings and points here before saving. Each point goes on its own line.</p></div><div class="preview-scroll">${editing?r.items.map((x,i)=>`<section class="edit-topic" data-i="${i}"><div class="edit-topic-head"><span class="note-num">${String(i+1).padStart(2,'0')}</span><label>Topic heading<input class="field edit-title" value="${esc(x.title)}"></label><button class="remove-topic" type="button" data-remove="${i}" aria-label="Remove topic ${i+1}">Remove</button></div><label class="field-label">Points <span class="label-help">one per line</span><textarea class="field edit-points" rows="${Math.max(3,Math.min(8,(x.points||[]).length+1))}">${esc((x.points||[]).join('\n'))}</textarea></label></section>`).join(''):r.items.map((x,i)=>card(x,i)).join('')}</div><div class="preview-actions"><small>Changes are included when you save this edition.</small><button class="primary" id="save">Save ${r.items.length} topics</button></div>`;
+    const previous=previousEdition(),sourceLabel=r.format==='exam-key-points'?'Exam key points only':`${r.items.length} topics found · English text`;
+    pre.innerHTML=`<div class="preview-top"><div><span class="eyebrow">Review before saving</span><h2>${esc(file.name)}</h2><p>${sourceLabel}</p></div><button class="quiet" id="clear-preview">Choose another</button></div><div class="preview-tools"><label class="field-label" for="dt">Edition date</label><input class="field" type="date" id="dt" value="${editionDate}"><div class="preview-tool-buttons"><button class="secondary" id="toggle-edit">${editing?'Done editing':'Edit all extracted text'}</button><button class="secondary" id="add-topic">＋ Add a topic</button></div><p class="edit-hint">Correct headings and points here before saving. Each point goes on its own line.</p>${previous?`<p class="merge-hint">You can send a topic to the edition from ${fullDate(previous.date)}. This is available only for the immediately previous date.</p>`:''}</div><div class="preview-scroll">${editing?r.items.map((x,i)=>`<section class="import-topic"><section class="edit-topic" data-i="${i}"><div class="edit-topic-head"><span class="note-num">${String(i+1).padStart(2,'0')}</span><label>Topic heading<input class="field edit-title" value="${esc(x.title)}"></label><button class="remove-topic" type="button" data-remove="${i}" aria-label="Remove topic ${i+1}">Remove</button></div><label class="field-label">Points <span class="label-help">one per line</span></label><textarea class="field edit-points" rows="${Math.max(3,Math.min(8,(x.points||[]).length+1))}">${esc((x.points||[]).join('\n'))}</textarea></section>${mergeControl(i,previous)}</section>`).join(''):r.items.map((x,i)=>`<section class="import-topic">${card(x,i)}${mergeControl(i,previous)}</section>`).join('')}</div><div class="preview-actions"><small>Topics marked for merging are added to the selected previous topic and omitted from today’s edition.</small><button class="primary" id="save">Save ${r.items.length} topics</button></div>`;
     $('#clear-preview').onclick=()=>{pre.innerHTML='';input.value=''};
     $('#toggle-edit').onclick=()=>{rememberDate();syncEdits();editing=!editing;drawPreview()};
+    $('#dt').onchange=()=>{editionDate=$('#dt').value;mergeTo={};drawPreview()};
+    pre.querySelectorAll('[data-merge]').forEach(select=>select.onchange=()=>{mergeTo[select.dataset.merge]=select.value});
     $('#add-topic').onclick=()=>{rememberDate();syncEdits();r.items.push({title:'New topic',points:[]});editing=true;drawPreview();pre.querySelector('.edit-topic:last-child .edit-title')?.focus()};
-    pre.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{rememberDate();syncEdits();r.items.splice(+b.dataset.remove,1);drawPreview()});
+    if(!editing)pre.querySelectorAll('.import-topic').forEach((section,i)=>{const remove=document.createElement('button');remove.type='button';remove.className='remove-topic remove-import-topic';remove.dataset.remove=String(i);remove.textContent='Delete news';remove.setAttribute('aria-label',`Delete ${r.items[i].title}`);section.append(remove)});
+    pre.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{rememberDate();syncEdits();r.items.splice(+b.dataset.remove,1);mergeTo={};drawPreview()});
     $('#save').onclick=async()=>{syncEdits();const date=$('#dt').value;if(!date)return toast('Choose the edition date first.');
      if(r.items.some(x=>!x.title.trim()))return toast('Every topic needs a heading before saving.');
      if(!r.items.length)return toast('Add at least one topic before saving.');
-     if(days.some(d=>d.date===date)&&!confirm(`An edition for ${fullDate(date)} already exists. Replace it?`))return;
-     const day={date,items:r.items};busy('Saving your edition…');
-     try{await D.setDoc(D.doc(col('days'),date),day);toast(`${r.items.length} topics added to your library.`);go('library')}
+     const previous=days.find(d=>d.date===dateStep(date,-1))||null,choices=Object.entries(mergeTo).filter(([,target])=>target!==''),kept=r.items.filter((_,i)=>mergeTo[i]==null||mergeTo[i]==='');
+     if(choices.length&&!previous)return toast('Merging is only available with an edition from the immediately previous date.');
+     if(days.some(d=>d.date===date)&&kept.length&&!confirm(`An edition for ${fullDate(date)} already exists. Replace it?`))return;
+     if(!kept.length&&!choices.length)return toast('Choose at least one topic to save.');
+     busy('Saving your edition…');
+     try{
+      const batch=D.writeBatch(db);
+      if(choices.length){
+       const updated=previous.items.map(x=>({...x,points:[...(x.points||[])]}));
+       for(const [source,target] of choices){const destination=updated[Number(target)],incoming=r.items[Number(source)];if(!destination||!incoming)continue;const seen=new Set(destination.points);for(const point of incoming.points||[])if(!seen.has(point)){destination.points.push(point);seen.add(point)}}
+       batch.update(D.doc(col('days'),previous.date),{items:updated});
+      }
+      if(kept.length)batch.set(D.doc(col('days'),date),{date,items:kept});
+      await batch.commit();
+      const summary=[kept.length?`${kept.length} topics saved for ${fullDate(date)}`:'',choices.length?`${choices.length} topic${choices.length===1?'':'s'} added to the previous edition`:''].filter(Boolean).join('; ');
+      toast(summary);go('library')
+     }
      catch(x){console.error(x);go('add');toast('Could not save this PDF. Check your connection and try again.')}
     };
    };
