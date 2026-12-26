@@ -28,6 +28,11 @@ main{max-width:920px;margin:auto;padding:36px 24px 100px}nav:not([hidden])+main{
 .result-card{display:block;width:100%;text-align:left}.result-card>*{display:block}.result-date,.result-snippet,.results-count,.edit-hint,small{color:var(--mute);font-weight:400}.result-card strong{font-size:1.15rem}
 .note-num{color:var(--mute);font-weight:700}.upload-zone{border:2px dashed var(--line);border-radius:8px;padding:30px;text-align:center}.upload-zone.drag{border-color:var(--gold)}#f{max-width:100%;margin-top:14px}.upload-foot{display:flex;gap:8px;justify-content:center;color:var(--mute)}
 .preview-scroll{max-height:60vh;overflow:auto}
+.merge-control{display:flex;align-items:center;gap:10px;margin:-8px 16px 16px;padding:10px 12px;border:1px solid #ddd7f0;border-radius:10px;background:#f7f4ff;color:#51476f;font-size:.88rem}
+.merge-control select{min-width:0;flex:1;padding:8px 10px;background:#fff}
+.merge-hint{padding:10px 12px;border-left:3px solid #7658d6;background:#f3efff;color:#51476f}
+.import-topic{margin:0 0 12px}
+.import-topic .card{margin:0 0 8px}
 .reader-title{font-size:1.5rem}.reader-count{color:var(--mute)}.reader-tools{display:flex;gap:8px;flex-wrap:wrap}
 .book{display:grid;position:relative;perspective:2400px;margin:18px 0}
 .page{grid-area:1/1;min-width:0;min-height:68vh;display:flex;flex-direction:column;background:linear-gradient(90deg,#0002,transparent 34px),var(--paper);border:1px solid var(--line);border-radius:3px 12px 12px 3px;padding:36px clamp(20px,5vw,60px);box-shadow:4px 4px 0 var(--line),0 18px 40px -20px #0006}
@@ -340,6 +345,45 @@ body.home-screen .cal-day.has{background:#f0ebff;border-color:#d7cafa}
 body.home-screen .cal-day span{background:#7658d6;color:#fff}
 body.home-screen .cal-day.today{outline-color:#f28a6b}
 body.home-screen .cal-day:disabled{background:#fbfaff}
+
+/* Consistent, accessible dropdowns across quiz and PDF import controls. */
+select{
+ appearance:none;
+ -webkit-appearance:none;
+ width:100%;
+ min-height:48px;
+ padding:10px 44px 10px 14px;
+ border:1px solid #d8dbea;
+ border-radius:12px;
+ background-color:#fff;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%23614bc4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;
+ background-position:right 14px center;
+ color:#26324f;
+ font:500 1rem/1.4 Figtree,system-ui,sans-serif;
+ box-shadow:0 2px 6px rgba(38,50,79,.045);
+ cursor:pointer;
+ transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease;
+}
+select:hover{border-color:#a99ae0;background-color:#fdfcff}
+select:focus{border-color:#7658d6;outline:3px solid rgba(118,88,214,.16);outline-offset:1px;box-shadow:0 3px 10px rgba(118,88,214,.1)}
+select option{padding:8px;background:#fff;color:#26324f}
+select:disabled{background-color:#f3f4f8;color:#8790a3;cursor:not-allowed;opacity:.75}
+.merge-control select{min-height:42px;padding:8px 38px 8px 11px;border-radius:9px;font-size:.92rem}
+@media(max-width:600px){select{min-height:46px;font-size:.96rem}.merge-control{align-items:stretch;flex-direction:column}.merge-control select{width:100%}}
+.remove-import-topic{display:block;margin:0 16px 14px auto;padding:7px 12px;border:1px solid #f1c2bd;border-radius:9px;background:#fff6f4;color:#a43e38;font-size:.84rem;box-shadow:none}
+.remove-import-topic:hover{border-color:#df938c;background:#ffebe8;color:#8c2f2a}
+.manual-news-launch{margin:0 0 16px;border-color:#d7cdef;background:#f5f1ff;color:#614bc4}
+.manual-news{max-width:760px}
+.manual-news-heading,.manual-news-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.manual-news-heading h2{margin:0}
+.manual-news form{display:grid;gap:8px}
+.manual-news form label{margin-top:8px;color:#342c59;font-weight:650}
+.manual-news form label small{margin-left:5px}
+.manual-news-actions{margin-top:12px}
+.manual-news-actions small{max-width:420px}
+.manual-news textarea{width:100%;resize:vertical}
+@media(max-width:600px){.manual-news-actions{align-items:stretch;flex-direction:column}.manual-news-actions button{width:100%}}
 body.home-screen .d-stats button:nth-child(2){border-top-color:#70b9cf}
 body.home-screen .d-stats button:nth-child(3){border-top-color:#ff9278}
 body.home-screen .d-stats button:nth-child(4){border-top-color:#8a9de0}
