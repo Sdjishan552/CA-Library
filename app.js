@@ -14,6 +14,13 @@ const $=s=>document.querySelector(s), app=$('#app'), nav=$('#nav');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
 const mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const toast=m=>{const t=$('#toast');t.textContent=m;t.className='toast on';clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.className='toast',3500)};
+// Confirmation card shown for 3 seconds after news is added.
+const popup=message=>{
+ document.querySelector('.saved-popup')?.remove();clearTimeout(popup.timer);
+ const el=document.createElement('div');el.className='saved-popup';el.setAttribute('role','status');
+ el.innerHTML=`<span aria-hidden="true">✓</span><p>${esc(message)}</p>`;document.body.append(el);
+ popup.timer=setTimeout(()=>el.remove(),3000);
+};
 const col=n=>D.collection(db,'users',auth.currentUser.uid,n);
 let days=[], view='library', sync=()=>{};
 const show=h=>{app.innerHTML=h;scrollTo(0,0)};
@@ -276,15 +283,17 @@ function add(){
   uploadCard.hidden=true;modes.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===manual));const today=localToday();
   pre.innerHTML=`<section class="card manual-news"><div class="manual-news-heading"><div><span class="eyebrow">Add one item without a PDF</span><h2>News entry</h2></div><button class="quiet" type="button" id="manual-cancel">Cancel</button></div><form id="manual-news-form"><label for="manual-date">Edition date</label><input type="date" id="manual-date" value="${today}" required><label for="manual-title">News title</label><input id="manual-title" maxlength="240" placeholder="Enter the headline" required><label for="manual-points">Exam points <small>one point per line</small></label><textarea id="manual-points" rows="7" maxlength="6000" placeholder="Add the key facts you want to remember"></textarea><div class="manual-news-actions"><small>If this date already has an edition, the news will be added to it.</small><button class="primary" type="submit">Save news</button></div></form></section>`;
   $('#manual-cancel').onclick=showPdf;
-  $('#manual-news-form').onsubmit=async e=>{e.preventDefault();const date=$('#manual-date').value,title=$('#manual-title').value.trim(),points=$('#manual-points').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!date||!title)return toast('Enter a date and news title.');busy('Saving news…');
-   try{const existing=days.find(d=>d.date===date),item={title,points};if(existing)await D.updateDoc(D.doc(col('days'),date),{items:[...existing.items,item]});else await D.setDoc(D.doc(col('days'),date),{date,items:[item]});toast(`News added to ${fullDate(date)}.`);go('library')}
-   catch(error){console.error(error);go('add');toast('Could not save this news. Check your connection and try again.')}
+  $('#manual-news-form').onsubmit=async e=>{e.preventDefault();const date=$('#manual-date').value,title=$('#manual-title').value.trim(),points=$('#manual-points').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!date||!title)return toast('Enter a date and news title.');const submit=e.target.querySelector('[type=submit]');submit.disabled=true;submit.textContent='Saving…';
+   try{const synced=await addTopic(date,{title,points});popup(synced?`News added to ${fullDate(date)}.`:'Saved on this device. It will sync when you are online.');$('#manual-title')&&($('#manual-title').value='',$('#manual-points').value='',$('#manual-title').focus())}
+   catch(error){console.error(error);toast('Could not save this news. Check your connection and try again.')}
+   finally{submit.disabled=false;submit.textContent='Save news'}
   };
  };
+ const openCurrentAffairs=date=>currentAffairsView(pre,{toast,popup,fullDate,today:date,save:addTopic,back:showPdf,next:openCurrentAffairs});
  questionButton.onclick=()=>{
   uploadCard.hidden=true;modes.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===questionButton));
   document.body.classList.add('ca-mode');
-  currentAffairsView(pre,{toast,fullDate,today:localToday(),save:addTopic,back:saved=>saved===true?go('library'):showPdf()});
+  openCurrentAffairs(localToday());
  };
  input.onchange=e=>{if(e.target.files?.[0])preview(e.target.files[0])};
  ['dragenter','dragover'].forEach(type=>zone.addEventListener(type,e=>{e.preventDefault();zone.classList.add('drag')}));
@@ -330,7 +339,7 @@ function add(){
       if(kept.length)batch.set(D.doc(col('days'),date),{date,items:kept});
       await batch.commit();
       const summary=[kept.length?`${kept.length} topics saved for ${fullDate(date)}`:'',choices.length?`${choices.length} topic${choices.length===1?'':'s'} added to the previous edition`:''].filter(Boolean).join('; ');
-      toast(summary);go('library')
+      go('add');popup(summary+'.')
      }
      catch(x){console.error(x);go('add');toast('Could not save this PDF. Check your connection and try again.')}
     };
