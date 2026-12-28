@@ -557,3 +557,10 @@ body.add-screen .upload-zone{padding:18px}
 body.add-screen .upload-zone h2{font-size:1.15rem}
 body.add-screen .upload-zone p{margin:4px 0 10px}
 @media(max-height:700px){body.add-screen .upload-icon{display:none}body.add-screen .upload-zone{padding:12px}}
+
+/* Saved confirmation */
+.saved-popup{position:fixed;z-index:20;top:84px;left:50%;translate:-50%;display:flex;align-items:center;gap:12px;width:max-content;max-width:min(92vw,440px);padding:14px 22px 14px 16px;border:1px solid #aee0cd;border-radius:16px;background:#fff;box-shadow:0 14px 40px rgba(20,33,61,.22);pointer-events:none;animation:popup-in .22s ease-out}
+.saved-popup span{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:#0f7a58;color:#fff;font-weight:700}
+.saved-popup p{margin:0;font-weight:600;line-height:1.4;color:#14213d}
+@keyframes popup-in{from{opacity:0;transform:translateY(-10px)}}
+@media(max-width:799px){.saved-popup{top:14px}}
