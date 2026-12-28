@@ -33,7 +33,7 @@ const toPoints=lines=>lines.reduce((out,l)=>{
  return out;
 },[]).join('\n');
 
-export function currentAffairsView(host,{toast,save,back,today,fullDate}){
+export function currentAffairsView(host,{toast,popup,save,back,next,today,fullDate}){
  host.innerHTML=`<form class="ca" novalidate>
  <div class="ca-grid">${PARTS.map(p=>`<section class="ca-part" data-part="${p.key}" tabindex="-1" aria-label="${p.name}">
   <div class="ca-head"><h2>${p.name}</h2><button type="button" class="ca-big" aria-pressed="false">Enlarge</button></div>
@@ -87,8 +87,9 @@ export function currentAffairsView(host,{toast,save,back,today,fullDate}){
   const button=form.querySelector('[type=submit]');button.disabled=true;button.textContent='Saving…';
   try{
    const synced=await save(date,{title,points});
-   toast(synced?`Topic saved for ${fullDate(date)}.`:'Saved on this device. It will sync when you are online.');
-   back(true);
+   popup(synced?`News added to ${fullDate(date)}.`:'Saved on this device. It will sync when you are online.');
+   // Start a fresh entry with the same date, unless you have already moved elsewhere.
+   if(form.isConnected)next(date);
   }catch(error){
    console.error(error);button.disabled=false;button.textContent='Save to daily book';
    toast('Could not save. Check your connection and sign-in.');
