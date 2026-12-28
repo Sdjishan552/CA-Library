@@ -56,7 +56,7 @@ export function makeQuiz(days,count=10){
 export function quizView(app,days,esc){
  const months=[...new Set(days.map(d=>d.date.slice(0,7)))];
  const name=m=>MONTHS[+m.slice(5)-1]+' '+m.slice(0,4);
- app.innerHTML=`<section class="card quiz"><h1>Mock test</h1><p>10 questions from your saved notes.</p><select id="scope" class="field"><option value="">All months</option>${months.map(m=>`<option value="${m}">${name(m)}</option>`).join('')}</select><button class="primary" id="start">Start test</button></section>`;
+ app.innerHTML=`<header class="d-head"><div><h1>Mock test</h1><p>10 questions from your saved notes.</p></div></header><section class="card quiz"><p>Choose the months to be tested on.</p><select id="scope" class="field"><option value="">All months</option>${months.map(m=>`<option value="${m}">${name(m)}</option>`).join('')}</select><button class="primary" id="start">Start test</button></section>`;
  const box=app.querySelector('.quiz');
  box.querySelector('#start').onclick=()=>{
   const scope=box.querySelector('#scope').value,quiz=makeQuiz(days.filter(d=>d.date.startsWith(scope)));
@@ -71,7 +71,7 @@ export function quizView(app,days,esc){
     if(!right)b.classList.add('no');box.querySelector('#next').hidden=false;
    });
    box.querySelector('#next').onclick=()=>{if(++i<quiz.length)return ask();
-    box.innerHTML=`<h1>You scored ${score} of ${quiz.length}</h1>${missed.map(m=>`<p>${esc(m.q)}<br><b>${esc(m.a)}</b></p>`).join('')}<button class="primary" id="again">New test</button>`;
+    box.innerHTML=`<h2>You scored ${score} of ${quiz.length}</h2>${missed.map(m=>`<p>${esc(m.q)}<br><b>${esc(m.a)}</b></p>`).join('')}<button class="primary" id="again">New test</button>`;
     box.querySelector('#again').onclick=()=>quizView(app,days,esc);};
   };
   ask();
