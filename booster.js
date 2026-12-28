@@ -135,7 +135,7 @@ const isNew=p=>Date.now()-Date.parse(p.since)<90*DAY;
 export const latestChanges=(n=4)=>{const d=load();return [['cm','Chief Minister'],['gov','Governor']].flatMap(([t,role])=>Object.entries(d[t]).map(([st,p])=>({st,role:t==='gov'&&UTS.includes(st)?'Lt Governor':role,...p}))).filter(p=>Date.parse(p.since)).sort((a,b)=>Date.parse(b.since)-Date.parse(a.since)).slice(0,n)};
 
 export function boosterView(app,esc){
- app.innerHTML=`<div class="booster"><div class="b-head"><div><h1>Static Booster</h1><p id="b-status" role="status"></p></div><div class="b-tabs"><button data-t="cm" class="on">Chief Ministers</button><button data-t="gov">Governors</button></div></div><div class="month-bar"><input id="b-find" class="field" placeholder="Search a state, name or party"><button id="b-check">Check now</button></div><ul id="b-list" class="b-cards"></ul></div>`;
+ app.innerHTML=`<div class="booster"><header class="d-head"><div><h1>CMs and Governors</h1><p id="b-status" role="status"></p></div><div class="d-actions b-tabs"><button data-t="cm" class="on">Chief Ministers</button><button data-t="gov">Governors</button></div></header><div class="month-bar"><input id="b-find" class="field" placeholder="Search a state, name or party"><button id="b-check">Check now</button></div><ul id="b-list" class="b-cards"></ul></div>`;
  const box=app.querySelector('.booster'),$=s=>box.querySelector(s);
  let data=load(),tab='cm';
  const status=note=>$('#b-status').textContent=`${data.seed?'Saved list as of':'Last checked'} ${new Date(data.checked).toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'})}. Source: Wikipedia.${note?' '+note:''}`;
