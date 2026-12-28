@@ -3,6 +3,8 @@ import {quizView} from './quiz.js';
 import {boosterView,autoUpdate} from './booster.js';
 import {exportView} from './export.js';
 import {homeView} from './home.js';
+import {curl} from './page-turn.js';
+import {currentAffairsView} from './current-affairs.js';
 const F='https://www.gstatic.com/firebasejs/13.5.1/firebase-';
 const [{initializeApp},A,D,K]=await Promise.all(['app','auth','firestore','app-check'].map(n=>import(F+n+'.js')));
 const fb=initializeApp(firebaseConfig);
@@ -16,7 +18,8 @@ const col=n=>D.collection(db,'users',auth.currentUser.uid,n);
 let days=[], view='library', sync=()=>{};
 const show=h=>{app.innerHTML=h;scrollTo(0,0)};
 const busy=m=>show(`<div class="spin"></div><p style="text-align:center">${m}</p>`);
-const acceptDays=s=>{days=s.docs.map(d=>d.data()).filter(d=>d.date&&Array.isArray(d.items)).sort((a,b)=>a.date.localeCompare(b.date));if(view==='library'||view==='search'||view==='saved')go(view)};
+let lastLibrary;
+const acceptDays=s=>{days=s.docs.map(d=>d.data()).filter(d=>d.date&&Array.isArray(d.items)).sort((a,b)=>a.date.localeCompare(b.date));const now=JSON.stringify(days);if(now===lastLibrary)return;lastLibrary=now;if(view==='library'||view==='search'||view==='saved')go(view)};
 
 A.onAuthStateChanged(auth,u=>{
   if(u&&u.email!==OWNER_EMAIL){A.signOut(auth);return toast('This app is private.')}
@@ -30,15 +33,17 @@ A.onAuthStateChanged(auth,u=>{
  };
  D.onSnapshot(col('days'),s=>acceptDays(s),e=>{console.error('Firestore listener failed:',e);toast('Could not load live library updates: '+e.message)});
 });
-function go(v){view=v;document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast)})[v]()}
+function go(v){view=v;app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast)})[v]()}
 nav.onclick=e=>{const b=e.target.closest('button[data-v]');if(b)go(b.dataset.v)};
 
 const fullDate=d=>new Date(d+'T12:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 function library(){homeView(app,days,{esc,read,go,sync});scrollTo(0,0)}
-const points=x=>`<ol class="note-points">${(x.points||[]).map(p=>{const m=p.match(/^([^:]{2,40}):\s+(.*)$/),parts=(m?m[2]:p).split(/;\s+/);return `<li>${m?`<strong>${esc(m[1])}</strong>`:''}${parts.length>1?`${esc(parts[0])}<ul>${parts.slice(1).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:esc(parts[0])}</li>`}).join('')}</ol>`;
+const pointBody=p=>{const m=p.match(/^([^:]{2,40}):\s+(.*)$/),parts=(m?m[2]:p).split(/;\s+/);return `${m?`<strong>${esc(m[1])}</strong>`:''}${parts.length>1?`${esc(parts[0])}<ul>${parts.slice(1).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:esc(parts[0])}`};
+// own=true adds the reader's notes to the end of the list, in their own colour.
+const points=(x,own)=>`<ol class="note-points">${(x.points||[]).map(p=>`<li>${pointBody(p)}</li>`).join('')}${own?(x.extraPoints||[]).map((p,k)=>`<li class="mine" data-mine="${k}"><span class="mine-tag">Added by you</span><span class="mine-text">${esc(p)}</span><span class="mine-actions"><button type="button" data-mine-edit>Edit</button><button type="button" data-mine-del>Delete</button></span></li>`).join(''):''}</ol>`;
 const card=(x,i,date)=>`<article class="card note"><header class="note-head"><span class="note-num">${String(i+1).padStart(2,'0')}</span><h2>${esc(x.title)}</h2></header>${date?`<div class="note-meta">${fullDate(date)}</div>`:''}${points(x)}</article>`;
 function search(){
- show(`<div class="page-head"><div><span class="eyebrow">Explore your notes</span><h1>Find a topic</h1><p>Search the titles and details across every saved day.</p></div></div><label class="searchbox" style="display:block;width:100%;max-width:620px"><input id="topic-search" type="search" placeholder="Try a country, person, scheme, or keyword" autocomplete="off"></label><div id="topic-results" style="margin-top:23px"></div>`);
+ show(`<header class="d-head"><div><h1>Find a topic</h1><p>Search the titles and details across every saved day.</p></div></header><label class="searchbox" style="display:block;width:100%;max-width:620px"><input id="topic-search" type="search" placeholder="Try a country, person, scheme, or keyword" autocomplete="off"></label><div id="topic-results" style="margin-top:23px"></div>`);
  const input=$('#topic-search'),out=$('#topic-results');
  const draw=()=>{const q=input.value.trim().toLowerCase();if(!q){out.innerHTML=`<div class="empty"><div class="empty-mark">⌕</div><h2>Search your CA library</h2><p>Type a keyword to find it in any saved topic or note.</p></div>`;return}
   const hits=[];days.forEach(d=>d.items.forEach((x,i)=>{const text=`${x.title} ${(x.points||[]).join(' ')} ${(x.extraPoints||[]).join(' ')}`;if(text.toLowerCase().includes(q))hits.push({d,x,i})}));
@@ -49,7 +54,7 @@ function search(){
 }
 function saved(){
  const hits=days.flatMap(d=>d.items.map((x,i)=>({d,x,i})).filter(y=>y.x.bookmarked));
- show(`<div class="page-head"><div><span class="eyebrow">Your revision list</span><h1>Saved topics</h1><p>Keep important topics close and return to them whenever you revise.</p></div></div>${hits.length?`<p class="results-count">${hits.length} saved ${hits.length===1?'topic':'topics'}</p><div class="note-list">${hits.map(({d,x,i})=>`<button class="card result-card" data-date="${d.date}" data-topic="${i+1}"><span class="result-date">${fullDate(d.date)}</span><strong>${esc(x.title)}</strong><span class="result-snippet">${esc((x.points||[]).join(' · ').slice(0,190))}</span><span class="result-open">Open topic →</span></button>`).join('')}</div>`:`<div class="empty"><div class="empty-mark">☆</div><h2>Build your revision list</h2><p>Open a topic and tap “Save topic” to keep it here.</p><button class="primary" id="browse">Browse library</button></div>`}`);
+ show(`<header class="d-head"><div><h1>Saved topics</h1><p>Your revision list.</p></div></header>${hits.length?`<p class="results-count">${hits.length} saved ${hits.length===1?'topic':'topics'}</p><div class="note-list">${hits.map(({d,x,i})=>`<button class="card result-card" data-date="${d.date}" data-topic="${i+1}"><span class="result-date">${fullDate(d.date)}</span><strong>${esc(x.title)}</strong><span class="result-snippet">${esc((x.points||[]).join(' · ').slice(0,190))}</span><span class="result-open">Open topic →</span></button>`).join('')}</div>`:`<div class="empty"><div class="empty-mark">☆</div><h2>Build your revision list</h2><p>Open a topic and tap “Save topic” to keep it here.</p><button class="primary" id="browse">Browse library</button></div>`}`);
  $('#browse')?.addEventListener('click',()=>go('library'));
  app.querySelector('.note-list')?.addEventListener('click',e=>{const b=e.target.closest('[data-date]');if(b){const d=days.find(x=>x.date===b.dataset.date);if(d)read(d,+b.dataset.topic)}});
 }
@@ -94,73 +99,58 @@ function renderTopicImage(container,image,d,index){
  container.querySelector('.frame').append(tools);
  const img=container.querySelector('img');img.onerror=()=>{container.innerHTML='<div class="image-unavailable"><span>This image could not be loaded.</span><form class="image-search-form"><input class="image-query" type="search" placeholder="Search the person or subject" aria-label="Search for a topic image"><button type="submit" class="secondary">Find image</button></form></div>';};
 }
-async function saveExtraPoint(day,index,text){
- const latest=days.find(x=>x.date===day.date)||day, item=latest.items[index];
- item.extraPoints=[...(item.extraPoints||[]),text];
- try{await D.updateDoc(D.doc(col('days'),day.date),{items:latest.items});toast('Your point was added to this topic.');read(latest,index+1)}
- catch(e){item.extraPoints.pop();console.error(e);toast('Could not save your point. Check your connection and retry.')}
-}
 let flip=()=>{};
 addEventListener('keydown',e=>{if(view==='read'&&!e.target.closest('input,textarea')){if(e.key==='ArrowRight')flip(1);if(e.key==='ArrowLeft')flip(-1)}});
-function curl(book,src,fwd,done){
- const N=14,W=book.clientWidth,H=book.offsetHeight,w=W/N,leaf=document.createElement('div'),strips=[];
- leaf.className='leaf';leaf.inert=true;leaf.style.height=H+'px';
- let parent=leaf;
- for(let i=0;i<N;i++){
-  const s=document.createElement('div');s.className='strip';s.style.width=w+'px';s.style.left=(i?w:0)+'px';
-  const front=document.createElement('div'),back=document.createElement('div'),c=src.cloneNode(true);
-  front.className='face';back.className='face back';c.style.cssText=`width:${W}px;height:${H}px;margin-left:${-i*w}px;visibility:visible`;
-  c.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));
-  front.append(c);s.append(front,back);parent.append(s);parent=s;strips.push(s);
- }
- src.style.visibility='hidden';book.append(leaf);
- const t0=performance.now(),T=950;
- const frame=now=>{
-  const k=Math.min(1,(now-t0)/T),e=k<.5?4*k*k*k:1-(-2*k+2)**3/2,p=fwd?e:1-e,bend=Math.sin(Math.PI*p)*38;
-  strips.forEach((s,i)=>{
-   const step=2*bend/(N-1),a=-180*p+bend-step*i;
-   s.style.transform=`rotateY(${i?-step:-180*p+bend}deg)`;
-   s.style.setProperty('--shade',(Math.abs(Math.sin(a*Math.PI/180))*.32).toFixed(3));
-  });
-  leaf.style.opacity=p>.85?(1-p)/.15:1;
-  if(k<1&&leaf.isConnected)requestAnimationFrame(frame);else{leaf.remove();src.style.visibility='';done()}
- };
- frame(t0);
-}
 function fit(el){
  el.style.fontSize='';
  let size=19;el.style.fontSize=size+'px';
  for(;el.scrollHeight>el.clientHeight+1&&size>13;)el.style.fontSize=(size-=.5)+'px';
 }
-function read(d,start=0){view='read';document.body.classList.add('reading');
+function read(d,start=0){view='read';document.body.classList.remove('home-screen','add-screen','ca-mode');document.body.classList.add('reading');app.scrollTop=0;
  const last=d.items.length;let editingTopic=false;
  const page=n=>n===0
   ?`<span class="eyebrow">${fullDate(d.date)}</span><h1>Daily edition</h1><p>Contents · ${last} topics</p><ol class="contents">${d.items.map((x,i)=>`<li><button data-p="${i+1}">${String(i+1).padStart(2,'0')} &nbsp; ${esc(x.title)}</button></li>`).join('')}</ol>`
   :editingTopic?`<span class="eyebrow">Edit topic ${n} of ${last}</span><form class="saved-topic-form"><label class="field-label" for="saved-title">Topic heading</label><input class="field" id="saved-title" value="${esc(d.items[n-1].title)}" required><label class="field-label" for="saved-points">Points <span class="label-help">one point per line</span></label><textarea class="field saved-points" id="saved-points" rows="${Math.max(5,Math.min(12,(d.items[n-1].points||[]).length+1))}">${esc((d.items[n-1].points||[]).join('\n'))}</textarea><p class="edit-hint">These edits update the saved edition in your library.</p><div class="saved-edit-actions"><button type="button" class="secondary" data-cancel-topic>Cancel</button><button type="submit" class="primary">Save changes</button></div></form>`
-  :`<span class="eyebrow">Topic ${n} of ${last}</span><h1>${esc(d.items[n-1].title)}</h1><figure class="topic-visual" data-date="${d.date}" data-topic="${n-1}"><div class="image-loading"><span class="image-pulse"></span><span>Finding a related image…</span></div></figure>${points(d.items[n-1])}${(d.items[n-1].extraPoints||[]).length?`<section class="my-points"><h3>My added points</h3><ul>${d.items[n-1].extraPoints.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></section>`:''}<details class="add-point"><summary>＋ Add my own point</summary><form class="point-form"><label for="personal-point">Add information you want to remember</label><textarea id="personal-point" maxlength="1200" placeholder="Write your note for this topic…" required></textarea><div class="point-actions"><small>Saved with this topic in your library.</small><button class="primary" type="submit">Save point</button></div></form></details><footer class="page-footer"><span>${fullDate(d.date)}</span><span>${n} / ${last}</span></footer>`;
+  :`<span class="eyebrow">Topic ${n} of ${last}</span><h1>${esc(d.items[n-1].title)}</h1><figure class="topic-visual" data-date="${d.date}" data-topic="${n-1}"><div class="image-loading"><span class="image-pulse"></span><span>Finding a related image…</span></div></figure>${points(d.items[n-1],true)}<details class="add-point"><summary>＋ Add my own point</summary><form class="point-form"><label for="personal-point">Add information you want to remember</label><textarea id="personal-point" maxlength="1200" placeholder="Write your note for this topic…" required></textarea><div class="point-actions"><small>Saved with this topic in your library.</small><button class="primary" type="submit">Save point</button></div></form></details><footer class="page-footer"><span>${fullDate(d.date)}</span><span>${n} / ${last}</span></footer>`;
  const sheet=n=>{const el=document.createElement('article');el.className='page';el.innerHTML=page(n);if(n===0)el.classList.add('toc-page');if(n>0)loadTopicImage(d,n-1,el.querySelector('.topic-visual'));return el};
  show(`<div class="reader-top"><div><div class="reader-title">${fullDate(d.date)}</div><div class="reader-count">${last} topics in this edition</div></div><div class="reader-tools"><button class="secondary" id="back">← Library</button><button class="secondary" id="edit-topic">Edit contents</button><button class="secondary" id="bookmark">☆ Save topic</button><button class="secondary" id="del-topic">Delete topic</button><button class="quiet" id="del">Delete edition</button></div></div><div class="book"></div><div class="reader-controls"><button class="secondary" id="prev">← Previous</button><button class="quiet" id="toc">Contents</button><button class="primary" id="nxt">Next topic →</button></div><div class="reader-progress"><i></i></div>`);
- const book=$('.book');let n=Math.min(Math.max(0,start),last),moving=false;book.append(sheet(n));
+ const book=$('.book');let n=Math.min(Math.max(0,start),last),finishTurn=null;book.append(sheet(n));
  const refit=()=>book.querySelectorAll(':scope>.page').forEach(fit);
  new ResizeObserver(refit).observe(book);new MutationObserver(refit).observe(book,{childList:true,subtree:true});book.addEventListener('toggle',refit,true);refit();document.fonts.ready.then(refit);
  const near=k=>days[days.findIndex(x=>x.date===d.date)+k];
+ // Saves a change to the reader's own notes on one topic, then redraws that page.
+ const changeNotes=async(at,change,message)=>{
+  finishTurn?.();
+  const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===at?{...x,extraPoints:change([...(x.extraPoints||[])])}:x);
+  try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;book.replaceChildren(sheet(n));toast(message)}
+  catch(e){console.error(e);toast('Could not save your note. Check your connection and retry.')}
+ };
+
  const mark=()=>{$('#prev').disabled=n===0&&!near(-1);$('#prev').textContent=n===0&&near(-1)?'Previous day':'Previous';$('#nxt').disabled=n===last&&!near(1);$('#nxt').textContent=n===last&&near(1)?'Next day':'Next page';$('.reader-progress i').style.transform=`scaleX(${last?n/last:1})`;$('#bookmark').hidden=n===0;$('#edit-topic').hidden=n===0;$('#del-topic').hidden=n===0;$('#bookmark').textContent=n>0&&d.items[n-1].bookmarked?'★ Saved topic':'☆ Save topic'};
  const go2=to=>{
-  if(moving||to<0||to>last||to===n)return;
+  if(to<0||to>last||to===n)return;
+  finishTurn?.();
   const fwd=to>n,old=book.querySelector(':scope>.page'),el=sheet(to);n=to;mark();book.append(el);fit(el);
   if(matchMedia('(prefers-reduced-motion:reduce)').matches){old.remove();return}
-  moving=true;book.scrollIntoView({block:'nearest'});curl(book,fwd?old:el,fwd,()=>{old.remove();el.style.visibility='';moving=false});
+  finishTurn=curl(book,fwd?old:el,fwd,()=>{old.remove();finishTurn=null});
  };
- flip=step=>{const to=n+step;if(to>=0&&to<=last)return go2(to);const o=near(step);if(o&&!moving)read(o,step<0?o.items.length:0)};mark();
+ flip=step=>{const to=n+step;if(to>=0&&to<=last)return go2(to);const o=near(step);if(o&&!finishTurn)read(o,step<0?o.items.length:0)};mark();
  $('#prev').onclick=()=>flip(-1);$('#nxt').onclick=()=>flip(1);$('#toc').onclick=()=>go2(0);
- $('#edit-topic').onclick=()=>{if(n===0)return;editingTopic=true;book.replaceChildren(sheet(n));scrollTo(0,0)};
+ $('#edit-topic').onclick=()=>{if(n===0)return;finishTurn?.();editingTopic=true;book.replaceChildren(sheet(n));scrollTo(0,0)};
  $('#bookmark').onclick=async()=>{if(n===0)return;const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===n-1?{...x,bookmarked:!x.bookmarked}:x);latest.items=items;d.items=items;try{await D.updateDoc(D.doc(col('days'),d.date),{items});mark();toast(items[n-1].bookmarked?'Topic saved for revision.':'Topic removed from saved topics.')}catch(e){console.error(e);toast('Could not save this topic. Please retry.')}};
- book.onclick=e=>{const t=e.target.closest('[data-p]');if(t)go2(+t.dataset.p);if(e.target.closest('[data-cancel-topic]')){editingTopic=false;book.replaceChildren(sheet(n))}};
- book.onsubmit=async e=>{if(e.target.matches('.saved-topic-form')){e.preventDefault();const title=$('#saved-title').value.trim(),points=$('#saved-points').value.split(/\r?\n/).map(p=>p.replace(/^\s*[•●▪◦‣-]\s*/,'').trim()).filter(Boolean);if(!title)return toast('A topic needs a heading.');const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===n-1?{...x,title,points}:x);try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;editingTopic=false;book.replaceChildren(sheet(n));toast('Topic contents updated.')}catch(x){console.error(x);toast('Could not save these edits. Please retry.')}return}if(e.target.matches('.image-search-form')){e.preventDefault();const term=e.target.querySelector('.image-query').value.trim();if(term)loadTopicImage(d,n-1,e.target.closest('.topic-visual'),true,term);return}if(!e.target.matches('.point-form'))return;e.preventDefault();const text=e.target.querySelector('textarea').value.trim();if(text)saveExtraPoint(d,n-1,text)};
- let x0,y0;book.ontouchstart=e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY};
+ book.onclick=e=>{const note=e.target.closest('li.mine');
+  if(note){
+   const k=+note.dataset.mine,at=n-1;
+   if(e.target.closest('[data-mine-edit]')){note.innerHTML=`<form class="mine-form"><textarea maxlength="1200" required aria-label="Edit your note">${esc(d.items[at].extraPoints[k])}</textarea><span class="mine-actions"><button type="submit" class="primary">Save</button><button type="button" data-mine-cancel>Cancel</button></span></form>`;note.querySelector('textarea').focus();return}
+   if(e.target.closest('[data-mine-del]')){if(confirm('Delete this note?'))changeNotes(at,list=>list.filter((_,i)=>i!==k),'Note deleted.');return}
+   if(e.target.closest('[data-mine-cancel]')){book.replaceChildren(sheet(n));return}
+  }
+  const t=e.target.closest('[data-p]');if(t)go2(+t.dataset.p);if(e.target.closest('[data-cancel-topic]')){editingTopic=false;book.replaceChildren(sheet(n))}};
+ book.onsubmit=async e=>{if(e.target.matches('.saved-topic-form')){e.preventDefault();const title=$('#saved-title').value.trim(),points=$('#saved-points').value.split(/\r?\n/).map(p=>p.replace(/^\s*[•●▪◦‣-]\s*/,'').trim()).filter(Boolean);if(!title)return toast('A topic needs a heading.');const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===n-1?{...x,title,points}:x);try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;editingTopic=false;book.replaceChildren(sheet(n));toast('Topic contents updated.')}catch(x){console.error(x);toast('Could not save these edits. Please retry.')}return}if(e.target.matches('.image-search-form')){e.preventDefault();const term=e.target.querySelector('.image-query').value.trim();if(term)loadTopicImage(d,n-1,e.target.closest('.topic-visual'),true,term);return}if(!e.target.matches('.point-form,.mine-form'))return;e.preventDefault();const text=e.target.querySelector('textarea').value.trim();if(!text)return;if(e.target.matches('.mine-form')){const k=+e.target.closest('li.mine').dataset.mine;changeNotes(n-1,list=>(list[k]=text,list),'Note updated.')}else changeNotes(n-1,list=>[...list,text],'Your note was added.')};
+ let x0,y0;book.ontouchstart=e=>{x0=e.target.closest('textarea,input')?NaN:e.touches[0].clientX;y0=e.touches[0].clientY};
  book.ontouchend=e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)flip(dx<0?1:-1)};
  $('#del-topic').onclick=async()=>{
-  if(n===0||moving)return;
+  if(n===0)return;finishTurn?.();
   const latest=days.find(x=>x.date===d.date)||d,at=n-1;
   if(latest.items.length===1)return toast('This is the only topic. Use Delete edition instead.');
   if(!confirm(`Delete the topic “${latest.items[at].title}”?`))return;
@@ -263,18 +253,38 @@ async function parse(file){
  let date=dateFromText(file.name)||'';if(!date&&m){const mo='jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(m[2].slice(0,3).toLowerCase())+1;date=`${m[3]}-${String(mo).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`}
  return {date,items};
 }
+// Today in the device's own time zone (toISOString gives the UTC date, which is yesterday early in the morning in India).
+const localToday=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+// Appends one topic without replacing the edition. Resolves false if the server has not confirmed yet (offline).
+async function addTopic(date,item){
+ const write=D.setDoc(D.doc(col('days'),date),{date,items:D.arrayUnion(item)},{merge:true});
+ const synced=await Promise.race([write.then(()=>true),new Promise(r=>setTimeout(r,6000,false))]);
+ if(!synced)write.catch(e=>{console.error(e);toast('A saved topic could not sync: '+e.message)});
+ return synced;
+}
 function add(){
- show(`<div class="page-head"><div><span class="eyebrow">Build your library</span><h1>Add a daily PDF</h1><p>We’ll extract the English notes and arrange them into a readable edition.</p></div></div><section class="card upload-card"><div class="upload-zone" id="drop"><div><div class="upload-icon">↑</div><h2>Drop your PDF here</h2><p>or choose a file from your device</p><button class="secondary choose" type="button">Choose PDF</button></div><input type="file" id="f" accept="application/pdf"></div><div class="upload-foot"><span>PDF files only</span><span>·</span><span>Files are read in your browser</span></div></section><div id="pre"></div>`);
- const manual=document.createElement('button');manual.type='button';manual.className='secondary manual-news-launch';manual.textContent='＋ Add news manually';app.querySelector('.upload-card').after(manual);
+ show(`<header class="d-head add-head"><div><h1>Add current affairs</h1><p>Upload a daily PDF, type one news item, or build one from screenshots.</p></div></header><section class="card upload-card"><div class="upload-zone" id="drop"><div><div class="upload-icon">↑</div><h2>Drop your PDF here</h2><p>or choose a file from your device</p><button class="secondary choose" type="button">Choose PDF</button></div><input type="file" id="f" accept="application/pdf"></div><div class="upload-foot"><span>PDF files only</span><span>·</span><span>Files are read in your browser</span></div></section><div id="pre"></div>`);
+ const uploadCard=app.querySelector('.upload-card'),pre=$('#pre'),manual=document.createElement('button'),questionButton=document.createElement('button'),pdfMode=document.createElement('button'),modes=document.createElement('div');
+ modes.className='add-mode-tabs';pdfMode.type=manual.type=questionButton.type='button';pdfMode.className=manual.className=questionButton.className='add-mode-button';pdfMode.textContent='Upload PDF';manual.textContent='Add news';questionButton.textContent='Add current affairs';
+ modes.append(pdfMode,manual,questionButton);app.querySelector('.add-head').after(modes);pdfMode.classList.add('active');
+ const showPdf=()=>{document.body.classList.remove('ca-mode');uploadCard.hidden=false;pre.innerHTML='';modes.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===pdfMode))};
+ pdfMode.onclick=showPdf;
  const input=$('#f'),zone=$('#drop');
+ app.querySelector('.choose').onclick=()=>input.click();input.hidden=true;
  manual.onclick=()=>{
-  const pre=$('#pre'),today=new Date().toISOString().slice(0,10);
+  document.body.classList.remove('ca-mode');
+  uploadCard.hidden=true;modes.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===manual));const today=localToday();
   pre.innerHTML=`<section class="card manual-news"><div class="manual-news-heading"><div><span class="eyebrow">Add one item without a PDF</span><h2>News entry</h2></div><button class="quiet" type="button" id="manual-cancel">Cancel</button></div><form id="manual-news-form"><label for="manual-date">Edition date</label><input type="date" id="manual-date" value="${today}" required><label for="manual-title">News title</label><input id="manual-title" maxlength="240" placeholder="Enter the headline" required><label for="manual-points">Exam points <small>one point per line</small></label><textarea id="manual-points" rows="7" maxlength="6000" placeholder="Add the key facts you want to remember"></textarea><div class="manual-news-actions"><small>If this date already has an edition, the news will be added to it.</small><button class="primary" type="submit">Save news</button></div></form></section>`;
-  $('#manual-cancel').onclick=()=>{pre.innerHTML=''};
+  $('#manual-cancel').onclick=showPdf;
   $('#manual-news-form').onsubmit=async e=>{e.preventDefault();const date=$('#manual-date').value,title=$('#manual-title').value.trim(),points=$('#manual-points').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!date||!title)return toast('Enter a date and news title.');busy('Saving news…');
    try{const existing=days.find(d=>d.date===date),item={title,points};if(existing)await D.updateDoc(D.doc(col('days'),date),{items:[...existing.items,item]});else await D.setDoc(D.doc(col('days'),date),{date,items:[item]});toast(`News added to ${fullDate(date)}.`);go('library')}
    catch(error){console.error(error);go('add');toast('Could not save this news. Check your connection and try again.')}
   };
+ };
+ questionButton.onclick=()=>{
+  uploadCard.hidden=true;modes.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===questionButton));
+  document.body.classList.add('ca-mode');
+  currentAffairsView(pre,{toast,fullDate,today:localToday(),save:addTopic,back:saved=>saved===true?go('library'):showPdf()});
  };
  input.onchange=e=>{if(e.target.files?.[0])preview(e.target.files[0])};
  ['dragenter','dragover'].forEach(type=>zone.addEventListener(type,e=>{e.preventDefault();zone.classList.add('drag')}));
@@ -282,6 +292,7 @@ function add(){
  zone.addEventListener('drop',e=>{const file=e.dataTransfer.files?.[0];if(file)preview(file)});
  async function preview(file){
   if(file.type!=='application/pdf'&&!file.name.toLowerCase().endsWith('.pdf'))return toast('Choose a PDF file.');
+  uploadCard.hidden=true;modes.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===pdfMode));
   const pre=$('#pre');pre.innerHTML='<div class="spin"></div><p class="loading-copy">Reading the PDF and arranging its topics…</p>';
   try{
    const r=await parse(file);if(!r.items.length)throw Error('No English topics were found in this PDF.');
@@ -294,7 +305,7 @@ function add(){
     pre.innerHTML=`<div class="preview-top"><div><span class="eyebrow">Review before saving</span><h2>${esc(file.name)}</h2><p>${r.items.length} topics found · English text only</p></div><button class="quiet" id="clear-preview">Choose another</button></div><div class="preview-tools"><label class="field-label" for="dt">Edition date</label><input class="field" type="date" id="dt" value="${editionDate}"><div class="preview-tool-buttons"><button class="secondary" id="toggle-edit">${editing?'Done editing':'Edit all extracted text'}</button><button class="secondary" id="add-topic">＋ Add a topic</button></div><p class="edit-hint">Correct headings and points here before saving. Each point goes on its own line.</p></div><div class="preview-scroll">${editing?r.items.map((x,i)=>`<section class="edit-topic" data-i="${i}"><div class="edit-topic-head"><span class="note-num">${String(i+1).padStart(2,'0')}</span><label>Topic heading<input class="field edit-title" value="${esc(x.title)}"></label><button class="remove-topic" type="button" data-remove="${i}" aria-label="Remove topic ${i+1}">Remove</button></div><label class="field-label">Points <span class="label-help">one per line</span><textarea class="field edit-points" rows="${Math.max(3,Math.min(8,(x.points||[]).length+1))}">${esc((x.points||[]).join('\n'))}</textarea></label></section>`).join(''):r.items.map((x,i)=>card(x,i)).join('')}</div><div class="preview-actions"><small>Changes are included when you save this edition.</small><button class="primary" id="save">Save ${r.items.length} topics</button></div>`;
     const previous=previousEdition(),sourceLabel=r.format==='exam-key-points'?'Exam key points only':`${r.items.length} topics found · English text`;
     pre.innerHTML=`<div class="preview-top"><div><span class="eyebrow">Review before saving</span><h2>${esc(file.name)}</h2><p>${sourceLabel}</p></div><button class="quiet" id="clear-preview">Choose another</button></div><div class="preview-tools"><label class="field-label" for="dt">Edition date</label><input class="field" type="date" id="dt" value="${editionDate}"><div class="preview-tool-buttons"><button class="secondary" id="toggle-edit">${editing?'Done editing':'Edit all extracted text'}</button><button class="secondary" id="add-topic">＋ Add a topic</button></div><p class="edit-hint">Correct headings and points here before saving. Each point goes on its own line.</p>${previous?`<p class="merge-hint">You can send a topic to the edition from ${fullDate(previous.date)}. This is available only for the immediately previous date.</p>`:''}</div><div class="preview-scroll">${editing?r.items.map((x,i)=>`<section class="import-topic"><section class="edit-topic" data-i="${i}"><div class="edit-topic-head"><span class="note-num">${String(i+1).padStart(2,'0')}</span><label>Topic heading<input class="field edit-title" value="${esc(x.title)}"></label><button class="remove-topic" type="button" data-remove="${i}" aria-label="Remove topic ${i+1}">Remove</button></div><label class="field-label">Points <span class="label-help">one per line</span></label><textarea class="field edit-points" rows="${Math.max(3,Math.min(8,(x.points||[]).length+1))}">${esc((x.points||[]).join('\n'))}</textarea></section>${mergeControl(i,previous)}</section>`).join(''):r.items.map((x,i)=>`<section class="import-topic">${card(x,i)}${mergeControl(i,previous)}</section>`).join('')}</div><div class="preview-actions"><small>Topics marked for merging are added to the selected previous topic and omitted from today’s edition.</small><button class="primary" id="save">Save ${r.items.length} topics</button></div>`;
-    $('#clear-preview').onclick=()=>{pre.innerHTML='';input.value=''};
+    $('#clear-preview').onclick=()=>{input.value='';showPdf()};
     $('#toggle-edit').onclick=()=>{rememberDate();syncEdits();editing=!editing;drawPreview()};
     $('#dt').onchange=()=>{editionDate=$('#dt').value;mergeTo={};drawPreview()};
     pre.querySelectorAll('[data-merge]').forEach(select=>select.onchange=()=>{mergeTo[select.dataset.merge]=select.value});
@@ -325,7 +336,7 @@ function add(){
     };
    };
    drawPreview();
-  }catch(x){pre.innerHTML=`<div class="empty"><div class="empty-mark">!</div><h2>We could not read this PDF</h2><p>${esc(x.message||'Try a different file.')}</p><button class="secondary" id="try-again">Choose another file</button></div>`;$('#try-again').onclick=()=>{pre.innerHTML='';input.value=''}}
+  }catch(x){pre.innerHTML=`<div class="empty"><div class="empty-mark">!</div><h2>We could not read this PDF</h2><p>${esc(x.message||'Try a different file.')}</p><button class="secondary" id="try-again">Choose another file</button></div>`;$('#try-again').onclick=()=>{input.value='';showPdf()}}
  }
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
