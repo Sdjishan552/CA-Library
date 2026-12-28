@@ -19,9 +19,9 @@ function save(name,text,type){
 }
 
 export function exportView(app,days,toast){
- if(!days.length){app.innerHTML='<div class="empty"><h2>Nothing to export yet</h2><p>Add a PDF first.</p></div>';return}
+ if(!days.length){app.innerHTML='<header class="d-head"><div><h1>Export notes</h1><p>Choose the dates, then copy or download.</p></div></header><div class="empty"><h2>Nothing to export yet</h2><p>Add a PDF first.</p></div>';return}
  const first=days[0].date,last=days[days.length-1].date,monthStart=last.slice(0,8)+'01';
- app.innerHTML=`<section class="card export"><h1>Export notes</h1><p>Choose the dates, then copy or download.</p>
+ app.innerHTML=`<header class="d-head"><div><h1>Export notes</h1><p>Choose the dates, then copy or download.</p></div></header><section class="card export">
  <div class="range"><label>From<input type="date" class="field" id="from" value="${monthStart<first?first:monthStart}"></label><label>To<input type="date" class="field" id="to" value="${last}"></label></div>
  <p id="count" role="status"></p>
  <h3>JSON (best for AI)</h3><div class="export-actions"><button class="primary" data-act="copy-json">Copy JSON</button><button data-act="file-json">Download .json</button></div>
