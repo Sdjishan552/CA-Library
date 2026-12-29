@@ -13,16 +13,35 @@ Comptroller and Auditor General|K. Sanjay Murthy|Article 148
 *Attorney General|R. Venkataramani|Article 76
 *Solicitor General|Tushar Mehta|
 UPSC Chairman|Ajay Kumar|Article 315`,
-'Cabinet':`Home and Cooperation|Amit Shah|
-Defence|Rajnath Singh|
-Finance and Corporate Affairs|Nirmala Sitharaman|
-External Affairs|S. Jaishankar|
-Road Transport and Highways|Nitin Gadkari|
-Health|J. P. Nadda|
-Agriculture and Rural Development|Shivraj Singh Chouhan|
-Commerce and Industry|Piyush Goyal|
-Railways, IT, Information and Broadcasting|Ashwini Vaishnaw|
-Environment|Bhupender Yadav|`,
+'Cabinet':`*Defence|Rajnath Singh|
+*Home and Cooperation|Amit Shah|
+*Road Transport and Highways|Nitin Gadkari|
+*Health; Chemicals and Fertilizers|J. P. Nadda|
+*Agriculture and Farmers Welfare; Rural Development|Shivraj Singh Chouhan|
+*Finance and Corporate Affairs|Nirmala Sitharaman|
+*External Affairs|S. Jaishankar|
+*Housing and Urban Affairs; Power|Manohar Lal|
+*Heavy Industries; Steel|H. D. Kumaraswamy|
+*Commerce and Industry|Piyush Goyal|
+*Micro, Small and Medium Enterprises|Jitan Ram Manjhi|
+*Panchayati Raj; Fisheries, Animal Husbandry and Dairying|Lalan Singh|Also known as Rajiv Ranjan Singh
+*Ports, Shipping and Waterways|Sarbananda Sonowal|
+*Social Justice and Empowerment|Virendra Kumar|
+*Civil Aviation|Ram Mohan Naidu|
+*Consumer Affairs, Food and Public Distribution; New and Renewable Energy; Education|Pralhad Joshi|Education since July 2026
+*Tribal Affairs|Jual Oram|
+*Textiles|Giriraj Singh|
+*Railways; Information and Broadcasting; Electronics and IT|Ashwini Vaishnaw|
+*Communications; Development of North Eastern Region|Jyotiraditya Scindia|
+*Environment, Forest and Climate Change|Bhupender Yadav|
+*Culture; Tourism|Gajendra Singh Shekhawat|
+*Women and Child Development|Annpurna Devi|
+*Parliamentary Affairs; Minority Affairs|Kiren Rijiju|
+*Petroleum and Natural Gas|Hardeep Singh Puri|
+*Labour and Employment; Youth Affairs and Sports|Mansukh Mandaviya|
+*Coal; Mines|G. Kishan Reddy|
+*Food Processing Industries|Chirag Paswan|
+*Jal Shakti|C. R. Patil|`,
 'Officials':`*Cabinet Secretary|T. V. Somanathan|Senior-most civil servant
 National Security Adviser|Ajit Doval|
 *Foreign Secretary|Pavan Kapoor|Takes charge 30 December 2026, after Vikram Misri
