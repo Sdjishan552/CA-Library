@@ -289,11 +289,10 @@ function add(){
    finally{submit.disabled=false;submit.textContent='Save news'}
   };
  };
- const openCurrentAffairs=date=>currentAffairsView(pre,{toast,popup,fullDate,today:date,save:addTopic,back:showPdf,next:openCurrentAffairs});
  questionButton.onclick=()=>{
   uploadCard.hidden=true;modes.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===questionButton));
   document.body.classList.add('ca-mode');
-  openCurrentAffairs(localToday());
+  currentAffairsView(pre,{toast,popup,fullDate,today:localToday,save:addTopic,back:showPdf});
  };
  input.onchange=e=>{if(e.target.files?.[0])preview(e.target.files[0])};
  ['dragenter','dragover'].forEach(type=>zone.addEventListener(type,e=>{e.preventDefault();zone.classList.add('drag')}));
