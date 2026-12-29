@@ -23,7 +23,8 @@ export function homeView(app,days,{esc,read,go,sync}){
   <button data-go="search"><strong>${all.length}</strong>Topics</button>
   <button data-go="saved"><strong>${saved.length}</strong>Saved</button>
   <button data-go="test"><strong>10</strong>Question test</button>
-  <button data-go="booster"><strong>31</strong>CMs and Governors</button>
+  <button data-go="booster"><strong>👥</strong>Key people</button>
+  <button data-go="random"><strong>🔀</strong>Random revision</button>
   <button data-go="rivers"><strong>🌊</strong>Rivers of India</button>
   <button data-go="bengal"><strong>🐅</strong>Rivers of West Bengal</button>
  </section>
