@@ -34,6 +34,85 @@ const toPoints=lines=>lines.reduce((out,l)=>{
  return out;
 },[]).join('\n');
 
+// The Title and Content sections, each with its text box, image drop zone and crop tool.
+const sections=()=>`<div class="ca-grid">${PARTS.map(p=>`<section class="ca-part" data-part="${p.key}" tabindex="-1" aria-label="${p.name}">
+  <div class="ca-head"><h2>${p.name}</h2><button type="button" class="ca-big" aria-pressed="false">Enlarge</button></div>
+  ${p.field}
+  <div class="ca-drop" tabindex="0">
+   <span>Press <kbd>Ctrl</kbd> + <kbd>V</kbd> to paste a screenshot</span>
+   <label class="ca-file">Choose image<input type="file" accept="image/*"></label>
+  </div>
+  <div class="ca-crop" hidden>
+   <div class="ca-stage"><canvas tabindex="0" aria-label="${p.name} image crop. Arrow keys move the selection."></canvas></div>
+   <p class="ca-hint">Drag over the text and let go to read it. With a crop selected, arrow keys move it (Shift is faster).</p>
+   <div class="ca-actions">
+    <button type="button" data-act="clear">Clear crop</button>
+    <label class="ca-file">Replace<input type="file" accept="image/*"></label>
+    <button type="button" class="quiet" data-act="remove">Remove image</button>
+   </div>
+  </div>
+  <p class="ca-status" role="status"></p>
+ </section>`).join('')}</div>`;
+
+// "Enlarge" gives one section the whole width for precise cropping.
+function wireGrid(form){
+ const grid=form.querySelector('.ca-grid');
+ form.querySelectorAll('.ca-big').forEach(b=>b.onclick=()=>{
+  const part=b.closest('.ca-part'),on=!part.classList.contains('big');
+  grid.classList.toggle('one',on);
+  form.querySelectorAll('.ca-part').forEach(x=>{const big=on&&x===part;x.classList.toggle('big',big);const t=x.querySelector('.ca-big');t.textContent=big?'Show both':'Enlarge';t.setAttribute('aria-pressed',big)});
+ });
+ // Stop a file dropped on the screen from replacing the app with the image.
+ form.ondragover=e=>e.preventDefault();
+ form.ondrop=e=>e.preventDefault();
+}
+
+// Edit a saved topic: its current text is filled in, and images can be cropped to add more.
+export function topicEditor(host,{title,points,toast,save,cancel}){
+ const form=document.createElement('form');form.className='ca topic-editor';form.noValidate=true;form.tabIndex=-1;
+ form.innerHTML=`${sections()}
+ <div class="ca-foot">
+  <p>Edit the text, or paste a screenshot. Text read from the Content image is added below your points.</p>
+  <button type="button" data-cancel>Cancel</button>
+  <button type="submit" class="primary">Save changes</button>
+ </div>`;
+ host.append(form);
+ const heading=form.querySelector('#ca-title'),content=form.querySelector('#ca-content');
+ heading.removeAttribute('id');content.removeAttribute('id');content.removeAttribute('maxlength');
+ heading.name='title';content.name='content';heading.value=title;content.value=points.join('\n');
+ const busy=new Set(),parts={},held=new Set();
+ let dirty=false;
+ form.oninput=()=>{dirty=true};
+ form.querySelectorAll('.ca-part').forEach(part=>{
+  const key=part.dataset.part;
+  parts[key]=setup(part,{busy,toast,append:key==='content',changed:()=>{dirty=true},keep:blob=>{blob?held.add(key):held.delete(key)}});
+ });
+ wireGrid(form);
+ heading.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+ form.querySelector('[data-cancel]').onclick=()=>{if(!dirty||confirm('Discard your changes?'))cancel()};
+ // Paste anywhere fills both sections; click inside one first to paste there only.
+ const paste=e=>{
+  if(!form.isConnected)return document.removeEventListener('paste',paste);
+  const data=e.clipboardData,item=[...(data?.items||[])].find(x=>x.type.startsWith('image/'));
+  if(!item||(e.target.matches?.('input,textarea')&&data.getData('text/plain')))return;
+  e.preventDefault();
+  const file=item.getAsFile(),section=e.target.closest?.('.ca-part');
+  if(section&&form.contains(section))return parts[section.dataset.part].setImage(file);
+  const empty=PARTS.filter(p=>!held.has(p.key));
+  for(const {key} of empty.length?empty:[PARTS[1]])parts[key].setImage(file);
+ };
+ document.addEventListener('paste',paste);
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const name=heading.value.trim(),list=content.value.split(/\r?\n/).map(x=>x.replace(/^\s*[•●▪◦‣-]\s*/,'').trim()).filter(Boolean);
+  if(busy.size)return toast('Wait for the image to finish reading.');
+  if(!name)return toast('A topic needs a heading.');
+  const button=form.querySelector('[type=submit]');button.disabled=true;button.textContent='Saving…';
+  if(!await save(name,list)){button.disabled=false;button.textContent='Save changes'}
+ };
+ form.focus({preventScroll:true});
+}
+
 const blankImages=d=>!d.images.title&&!d.images.content;
 const isEmpty=d=>blankImages(d)&&!d.title.trim()&&!d.content.trim();
 
@@ -78,24 +157,7 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate}){
 
  const build=d=>{
   const form=document.createElement('form');form.className='ca';form.noValidate=true;form.tabIndex=-1;
-  form.innerHTML=`<div class="ca-grid">${PARTS.map(p=>`<section class="ca-part" data-part="${p.key}" tabindex="-1" aria-label="${p.name}">
-  <div class="ca-head"><h2>${p.name}</h2><button type="button" class="ca-big" aria-pressed="false">Enlarge</button></div>
-  ${p.field}
-  <div class="ca-drop" tabindex="0">
-   <span>Press <kbd>Ctrl</kbd> + <kbd>V</kbd> to paste a screenshot</span>
-   <label class="ca-file">Choose image<input type="file" accept="image/*"></label>
-  </div>
-  <div class="ca-crop" hidden>
-   <div class="ca-stage"><canvas tabindex="0" aria-label="${p.name} image crop. Arrow keys move the selection."></canvas></div>
-   <p class="ca-hint">Drag over the text and let go to read it. With a crop selected, arrow keys move it (Shift is faster).</p>
-   <div class="ca-actions">
-    <button type="button" data-act="clear">Clear crop</button>
-    <label class="ca-file">Replace<input type="file" accept="image/*"></label>
-    <button type="button" class="quiet" data-act="remove">Remove image</button>
-   </div>
-  </div>
-  <p class="ca-status" role="status"></p>
- </section>`).join('')}</div>
+  form.innerHTML=`${sections()}
  <div class="ca-foot">
   <label>Edition date<input type="date" class="field" name="date" required></label>
   <p>Paste now, crop and save whenever you are free.</p>
@@ -115,16 +177,7 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate}){
    if(d.images[key])parts[key].setImage(d.images[key],true);
   });
   form.querySelector('[data-back]').onclick=back;
-  // "Enlarge" gives one section the whole width for precise cropping.
-  const grid=form.querySelector('.ca-grid');
-  form.querySelectorAll('.ca-big').forEach(b=>b.onclick=()=>{
-   const part=b.closest('.ca-part'),on=!part.classList.contains('big');
-   grid.classList.toggle('one',on);
-   form.querySelectorAll('.ca-part').forEach(x=>{const big=on&&x===part;x.classList.toggle('big',big);const t=x.querySelector('.ca-big');t.textContent=big?'Show both':'Enlarge';t.setAttribute('aria-pressed',big)});
-  });
-  // Stop a file dropped on the screen from replacing the app with the image.
-  form.ondragover=e=>e.preventDefault();
-  form.ondrop=e=>e.preventDefault();
+  wireGrid(form);
   title.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
 
   form.onsubmit=async e=>{
@@ -216,13 +269,15 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate}){
  });
 }
 
-function setup(part,{busy,toast,keep,changed}){
+function setup(part,{busy,toast,keep,changed,append}){
  const key=part.dataset.part,q=s=>part.querySelector(s);
  const stage=q('.ca-stage'),field=q('.ca-text'),drop=q('.ca-drop'),tools=q('.ca-crop'),canvas=q('canvas'),ctx=canvas.getContext('2d'),status=q('.ca-status');
  // crop is held in canvas pixels. version changes whenever the image does, so late results are ignored.
  let image=null,crop=null,start=null,version=0,lastRead='';
  // timer: waits for arrow keys to stop. running/again: one reading at a time, always of the latest crop.
  let timer=0,running=false,again=false;
+ // fresh: a newly drawn crop, as opposed to an adjustment of the last one.
+ let fresh=true;
  const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 
  // Canvas pixels per screen pixel, so lines and handles look the same at any size.
@@ -264,7 +319,7 @@ function setup(part,{busy,toast,keep,changed}){
   img.onload=()=>{
    URL.revokeObjectURL(url);
    if(mine!==version)return;
-   clearTimeout(timer);image=img;crop=null;start=null;busy.delete(key);
+   clearTimeout(timer);image=img;fresh=true;crop=null;start=null;busy.delete(key);
    const scale=Math.min(1,1600/img.naturalWidth,1600/img.naturalHeight);
    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
    drop.hidden=true;tools.hidden=false;
@@ -293,7 +348,7 @@ function setup(part,{busy,toast,keep,changed}){
  canvas.onpointerdown=e=>{
   if(!image||e.button)return;e.preventDefault();canvas.focus({preventScroll:true});
   const p=point(e),h=hit(p);
-  if(!h)crop=null;
+  if(!h){crop=null;fresh=true}
   clearTimeout(timer);
   start={p,h,from:crop&&{...crop}};canvas.setPointerCapture(e.pointerId);draw();
  };
@@ -361,10 +416,19 @@ function setup(part,{busy,toast,keep,changed}){
    const lines=cleanLines(result.data.text);
    if(!lines.length)throw Error('No text found. Try a clearer or larger crop.');
    let text=key==='title'?lines.join(' '):toPoints(lines);
-   const cut=text.length>field.maxLength;text=text.slice(0,field.maxLength);
-   const typed=field.value.trim();
-   if(typed&&field.value!==lastRead&&!confirm(`Replace the text already in the ${key} box?`)){status.textContent='Your text was kept.';return}
-   field.value=text;lastRead=field.value;changed();
+   const max=field.maxLength>0?field.maxLength:Infinity;
+   let cut;
+   if(append){
+    const before=!fresh&&lastRead&&field.value.endsWith(lastRead)?field.value.slice(0,-lastRead.length):field.value;
+    const base=before&&!before.endsWith('\n')?before+'\n':before,added=text.slice(0,Math.max(0,max-base.length));
+    cut=added.length<text.length;field.value=base+added;lastRead=added;fresh=false;changed();
+    field.scrollTop=field.scrollHeight;
+   }else{
+    cut=text.length>max;text=text.slice(0,max);
+    const typed=field.value.trim();
+    if(typed&&field.value!==lastRead&&!confirm(`Replace the text already in the ${key} box?`)){status.textContent='Your text was kept.';return}
+    field.value=text;lastRead=field.value;changed();
+   }
    status.textContent=cut?'Text added but shortened to fit. Please check it.':'Text added. Check and edit it above.';
   }catch(error){
    console.error(error);
