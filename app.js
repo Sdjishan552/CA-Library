@@ -4,6 +4,10 @@ import {boosterView,autoUpdate} from './booster.js';
 import {exportView} from './export.js';
 import {homeView} from './home.js';
 import {riversView} from './rivers.js';
+import {atlasChips} from './atlas-links.js';
+import {randomView} from './random.js';
+import {record,topicShown,openLayer,closeLayer,onBack} from './back.js';
+import {whoView} from './whoswho.js';
 import {curl} from './page-turn.js';
 import {currentAffairsView,topicEditor} from './current-affairs.js';
 const F='https://www.gstatic.com/firebasejs/13.5.1/firebase-';
@@ -41,7 +45,8 @@ A.onAuthStateChanged(auth,u=>{
  };
  D.onSnapshot(col('days'),s=>acceptDays(s),e=>{console.error('Firestore listener failed:',e);toast('Could not load live library updates: '+e.message)});
 });
-function go(v){view=v;document.body.classList.remove('topic-editing');app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast),rivers:()=>riversView(app,'in'),bengal:()=>riversView(app,'wb')})[v]()}
+function go(v){view=v;document.body.classList.remove('topic-editing');app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast),rivers:()=>riversView(app,'in'),bengal:()=>riversView(app,'wb'),whoswho:()=>whoView(app,esc),random:()=>randomView(app,days,{esc,mix,points,fullDate,open:read,back:()=>go('library'),curl,fit,loadImage:loadTopicImage,setFlip:f=>flip=f})})[v]();record({v})}
+onBack(s=>{const d=s.v==='read'&&days.find(x=>x.date===s.date);if(d)read(d,Math.min(s.topic,d.items.length));else go(s.v==='read'?'library':s.v)});
 nav.onclick=e=>{const b=e.target.closest('button[data-v]');if(b)go(b.dataset.v)};
 
 const fullDate=d=>new Date(d+'T12:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
@@ -118,16 +123,17 @@ function fit(el){
  for(;el.scrollHeight>el.clientHeight+1&&size>13;)el.style.fontSize=(size-=.5)+'px';
 }
 function read(d,start=0){view='read';document.body.classList.remove('topic-editing');document.body.classList.remove('home-screen','add-screen','ca-mode');document.body.classList.add('reading');app.scrollTop=0;
- const last=d.items.length;let editingTopic=false;
+ const last=d.items.length;let editingTopic=false;record({v:'read',date:d.date,topic:Math.min(Math.max(0,start),last)});
  const page=n=>n===0
   ?`<span class="eyebrow">${fullDate(d.date)}</span><h1>Daily edition</h1><p>Contents · ${last} topics</p><ol class="contents">${d.items.map((x,i)=>`<li><button data-p="${i+1}"${headlineOnly(x)?' class="bare"':''}>${String(i+1).padStart(2,'0')} &nbsp; ${esc(x.title)}${headlineOnly(x)?' <span class="bare-tag">Headline only</span>':''}</button></li>`).join('')}</ol>`
-  :`<span class="eyebrow">Topic ${n} of ${last}</span><h1>${esc(d.items[n-1].title)}</h1><figure class="topic-visual" data-date="${d.date}" data-topic="${n-1}"><div class="image-loading"><span class="image-pulse"></span><span>Finding a related image…</span></div></figure>${points(d.items[n-1],true)}<details class="add-point"><summary>＋ Add my own point</summary><form class="point-form"><label for="personal-point">Add information you want to remember</label><textarea id="personal-point" maxlength="1200" placeholder="Write your note for this topic…" required></textarea><div class="point-actions"><small>Saved with this topic in your library.</small><button class="primary" type="submit">Save point</button></div></form></details><footer class="page-footer"><span>${fullDate(d.date)}</span><span>${n} / ${last}</span></footer>`;
+  :`<span class="eyebrow">Topic ${n} of ${last}</span><h1>${esc(d.items[n-1].title)}</h1><figure class="topic-visual" data-date="${d.date}" data-topic="${n-1}"><div class="image-loading"><span class="image-pulse"></span><span>Finding a related image…</span></div></figure>${points(d.items[n-1],true)}${atlasChips(d.items[n-1])}<details class="add-point"><summary>＋ Add my own point</summary><form class="point-form"><label for="personal-point">Add information you want to remember</label><textarea id="personal-point" maxlength="1200" placeholder="Write your note for this topic…" required></textarea><div class="point-actions"><small>Saved with this topic in your library.</small><button class="primary" type="submit">Save point</button></div></form></details><footer class="page-footer"><span>${fullDate(d.date)}</span><span>${n} / ${last}</span></footer>`;
  const sheet=n=>{const el=document.createElement('article');el.className='page';if(editingTopic&&n>0){el.classList.add('editing');openEditor(el,n-1);return el}el.innerHTML=page(n);if(n===0)el.classList.add('toc-page');if(n>0)loadTopicImage(d,n-1,el.querySelector('.topic-visual'));return el};
  show(`<div class="reader-top"><div><div class="reader-title">${fullDate(d.date)}</div><div class="reader-count">${last} topics in this edition</div></div><div class="reader-tools"><button class="secondary" id="back">← Library</button><button class="secondary" id="edit-topic">Edit contents</button><button class="secondary" id="bookmark">☆ Save topic</button><button class="secondary" id="del-topic">Delete topic</button><button class="quiet" id="del">Delete edition</button></div></div><div class="book"></div><div class="reader-controls"><button class="secondary" id="prev">← Previous</button><button class="quiet" id="toc">Contents</button><button class="primary" id="nxt">Next topic →</button></div><div class="reader-progress"><i></i></div>`);
  const book=$('.book');let n=Math.min(Math.max(0,start),last),finishTurn=null;book.append(sheet(n));
  const refit=()=>book.querySelectorAll(':scope>.page').forEach(fit);
  new ResizeObserver(refit).observe(book);new MutationObserver(refit).observe(book,{childList:true,subtree:true});book.addEventListener('toggle',refit,true);refit();document.fonts.ready.then(refit);
- const stopEditing=()=>{editingTopic=false;document.body.classList.remove('topic-editing');book.replaceChildren(sheet(n))};
+ const backFromEdit=()=>{if(confirm('Discard your changes?'))stopEditing(true);else openLayer(backFromEdit)};
+ const stopEditing=fromBack=>{if(fromBack!==true)closeLayer();editingTopic=false;document.body.classList.remove('topic-editing');book.replaceChildren(sheet(n))};
  const openEditor=(el,at)=>topicEditor(el,{title:d.items[at].title,points:d.items[at].points||[],toast,cancel:stopEditing,save:async(title,points)=>{
   const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===at?{...x,title,points}:x);
   try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;if(el.isConnected)stopEditing();toast('Topic contents updated.');return true}
@@ -146,15 +152,17 @@ function read(d,start=0){view='read';document.body.classList.remove('topic-editi
  const go2=to=>{
   if(editingTopic||to<0||to>last||to===n)return;
   finishTurn?.();
-  const fwd=to>n,old=book.querySelector(':scope>.page'),el=sheet(to);n=to;mark();book.append(el);fit(el);
+  const fwd=to>n,old=book.querySelector(':scope>.page'),el=sheet(to);n=to;topicShown(n);mark();book.append(el);fit(el);
   if(matchMedia('(prefers-reduced-motion:reduce)').matches){old.remove();return}
   finishTurn=curl(book,fwd?old:el,fwd,()=>{old.remove();finishTurn=null});
  };
  flip=step=>{if(editingTopic)return;const to=n+step;if(to>=0&&to<=last)return go2(to);const o=near(step);if(o&&!finishTurn)read(o,step<0?o.items.length:0)};mark();
  $('#prev').onclick=()=>flip(-1);$('#nxt').onclick=()=>flip(1);$('#toc').onclick=()=>go2(0);
- $('#edit-topic').onclick=()=>{if(n===0)return;finishTurn?.();editingTopic=true;document.body.classList.add('topic-editing');book.replaceChildren(sheet(n));scrollTo(0,0)};
+ $('#edit-topic').onclick=()=>{if(n===0)return;finishTurn?.();editingTopic=true;openLayer(backFromEdit);document.body.classList.add('topic-editing');book.replaceChildren(sheet(n));scrollTo(0,0)};
  $('#bookmark').onclick=async()=>{if(n===0)return;const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===n-1?{...x,bookmarked:!x.bookmarked}:x);latest.items=items;d.items=items;try{await D.updateDoc(D.doc(col('days'),d.date),{items});mark();toast(items[n-1].bookmarked?'Topic saved for revision.':'Topic removed from saved topics.')}catch(e){console.error(e);toast('Could not save this topic. Please retry.')}};
- book.onclick=e=>{const note=e.target.closest('li.mine');
+ book.onclick=e=>{const place=e.target.closest('[data-atlas]');
+  if(place){const [m,t,i]=place.dataset.atlas.split(',');if(m==='who'){go('booster');boosterView(app,esc,t);return}go(m==='wb'?'bengal':'rivers');riversView(app,m,{t,i:+i});return}
+  const note=e.target.closest('li.mine');
   if(note){
    const k=+note.dataset.mine,at=n-1;
    if(e.target.closest('[data-mine-edit]')){note.innerHTML=`<form class="mine-form"><textarea maxlength="1200" required aria-label="Edit your note">${esc(d.items[at].extraPoints[k])}</textarea><span class="mine-actions"><button type="submit" class="primary">Save</button><button type="button" data-mine-cancel>Cancel</button></span></form>`;note.querySelector('textarea').focus();return}
@@ -251,7 +259,7 @@ async function parse(file){
   // These PDFs place the English and Hindi copy on the same extracted line.
   // Keep the English prefix and drop the first Devanagari run onward.
   const l=raw.replace(/[\u0900-\u097F].*$/u,'').replace(/\(cid:\d+\)/gi,'').replace(/[\u200b-\u200f\ufeff]/g,'').replace(/\s+/g,' ').replace(/[\s|/]+$/,'').trim();
-  if(!l||/SHUCHITA|SHUSHMITA|Short Notes|Based on the supplied|Exam-focused|^English\s*\+/i.test(l)||/^\d{1,2}\s+DEC(?:EMBER)?\s+2026\b/i.test(l))continue;
+  if(!l||/SHUCHITA|SHUSHMITA|Short Notes|Based on the supplied|Exam-focused|^English\s*\+/i.test(l)||/^\d{1,2}\s+(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\s+20\d{2}\b.{0,30}$/i.test(l))continue;
   const h=l.match(/^0?(\d{1,2})[.)]?\s+(.+)$/);
   if(h&&+h[1]===items.length+1){items.push(cur={title:h[2].replace(/\s*[|/]\s*$/,'').trim(),points:[]});continue}
   if(!cur)continue;
@@ -278,6 +286,13 @@ async function addTopic(date,item){
  if(!synced)write.catch(e=>{console.error(e);toast('A saved topic could not sync: '+e.message)});
  return synced;
 }
+// Asks what to do when the date already has an edition. Resolves 'merge', 'replace' or ''.
+function askMerge(date,had,got){return new Promise(done=>{
+ const box=document.createElement('dialog');box.style.cssText='max-width:420px;border:0;border-radius:16px;padding:22px';
+ box.innerHTML=`<h2>${date} already has ${had} topics</h2><p>Merge keeps them, with your stars and notes, and adds the ${got} from this PDF. Replace deletes them.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="primary" value="merge">Merge</button><button value="replace">Replace</button><button value="">Cancel</button></div>`;
+ document.body.append(box);const end=(v,fromBack)=>{if(!fromBack)closeLayer();box.close();box.remove();done(v)};openLayer(()=>end('',true));
+ box.onclick=e=>{const b=e.target.closest('button');if(b)end(b.value)};box.oncancel=e=>{e.preventDefault();end('')};box.showModal();
+})}
 function add(){
  show(`<header class="d-head add-head"><div><h1>Add current affairs</h1><p>Upload a daily PDF, type one news item, or build one from screenshots.</p></div></header><section class="card upload-card"><div class="upload-zone" id="drop"><div><div class="upload-icon">↑</div><h2>Drop your PDF here</h2><p>or choose a file from your device</p><button class="secondary choose" type="button">Choose PDF</button></div><input type="file" id="f" accept="application/pdf"></div><div class="upload-foot"><span>PDF files only</span><span>·</span><span>Files are read in your browser</span></div></section><div id="pre"></div>`);
  const uploadCard=app.querySelector('.upload-card'),pre=$('#pre'),manual=document.createElement('button'),questionButton=document.createElement('button'),pdfMode=document.createElement('button'),modes=document.createElement('div');
@@ -313,7 +328,7 @@ function add(){
   const pre=$('#pre');pre.innerHTML='<div class="spin"></div><p class="loading-copy">Reading the PDF and arranging its topics…</p>';
   try{
    const r=await parse(file);if(!r.items.length)throw Error('No English topics were found in this PDF.');
-   let editing=false,editionDate=r.date||new Date().toISOString().slice(0,10),mergeTo={};
+   let editing=false,editionDate=r.date||localToday(),mergeTo={};
    const previousEdition=()=>days.find(d=>d.date===dateStep(editionDate,-1))||null;
    const mergeControl=(i,previous)=>previous?`<label class="merge-control">Save this topic <select data-merge="${i}"><option value="" ${mergeTo[i]?'':'selected'}>in this edition</option>${previous.items.map((x,j)=>`<option value="${j}" ${String(mergeTo[i])===String(j)?'selected':''}>with ${esc(x.title)}</option>`).join('')}</select></label>`:'';
    const rememberDate=()=>{if($('#dt'))editionDate=$('#dt').value};
@@ -334,7 +349,15 @@ function add(){
      if(!r.items.length)return toast('Add at least one topic before saving.');
      const previous=days.find(d=>d.date===dateStep(date,-1))||null,choices=Object.entries(mergeTo).filter(([,target])=>target!==''),kept=r.items.filter((_,i)=>mergeTo[i]==null||mergeTo[i]==='');
      if(choices.length&&!previous)return toast('Merging is only available with an edition from the immediately previous date.');
-     if(days.some(d=>d.date===date)&&kept.length&&!confirm(`An edition for ${fullDate(date)} already exists. Replace it?`))return;
+     const old=days.find(d=>d.date===date);let final=kept;
+     if(old&&kept.length){
+      const way=await askMerge(fullDate(date),old.items.length,kept.length);if(!way)return;
+      if(way==='merge'){
+       final=old.items.map(x=>({...x,points:[...(x.points||[])]}));
+       const key=x=>x.title.toLowerCase().replace(/\W+/g,' ').trim();
+       for(const item of kept){const same=final.find(x=>key(x)===key(item));if(same)same.points=[...new Set([...same.points,...(item.points||[])])];else final.push(item)}
+      }
+     }
      if(!kept.length&&!choices.length)return toast('Choose at least one topic to save.');
      busy('Saving your edition…');
      try{
@@ -344,7 +367,7 @@ function add(){
        for(const [source,target] of choices){const destination=updated[Number(target)],incoming=r.items[Number(source)];if(!destination||!incoming)continue;const seen=new Set(destination.points);for(const point of incoming.points||[])if(!seen.has(point)){destination.points.push(point);seen.add(point)}}
        batch.update(D.doc(col('days'),previous.date),{items:updated});
       }
-      if(kept.length)batch.set(D.doc(col('days'),date),{date,items:kept});
+      if(kept.length)batch.set(D.doc(col('days'),date),{date,items:final});
       await batch.commit();
       const summary=[kept.length?`${kept.length} topics saved for ${fullDate(date)}`:'',choices.length?`${choices.length} topic${choices.length===1?'':'s'} added to the previous edition`:''].filter(Boolean).join('; ');
       go('add');popup(summary+'.')
