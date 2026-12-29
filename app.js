@@ -3,6 +3,7 @@ import {quizView} from './quiz.js';
 import {boosterView,autoUpdate} from './booster.js';
 import {exportView} from './export.js';
 import {homeView} from './home.js';
+import {riversView} from './rivers.js';
 import {curl} from './page-turn.js';
 import {currentAffairsView,topicEditor} from './current-affairs.js';
 const F='https://www.gstatic.com/firebasejs/13.5.1/firebase-';
@@ -40,7 +41,7 @@ A.onAuthStateChanged(auth,u=>{
  };
  D.onSnapshot(col('days'),s=>acceptDays(s),e=>{console.error('Firestore listener failed:',e);toast('Could not load live library updates: '+e.message)});
 });
-function go(v){view=v;document.body.classList.remove('topic-editing');app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast)})[v]()}
+function go(v){view=v;document.body.classList.remove('topic-editing');app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast),rivers:()=>riversView(app,'in'),bengal:()=>riversView(app,'wb')})[v]()}
 nav.onclick=e=>{const b=e.target.closest('button[data-v]');if(b)go(b.dataset.v)};
 
 const fullDate=d=>new Date(d+'T12:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
