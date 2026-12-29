@@ -1,4 +1,5 @@
 // Add Current Affairs: title and content, each typed or read from a cropped image, in either order.
+import {allDrafts,putDraft,removeDraft} from './drafts.js';
 
 const OCR_URL='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
 const PARTS=[
@@ -33,18 +34,60 @@ const toPoints=lines=>lines.reduce((out,l)=>{
  return out;
 },[]).join('\n');
 
-export function currentAffairsView(host,{toast,popup,save,back,next,today,fullDate}){
- host.innerHTML=`<form class="ca" novalidate>
- <div class="ca-grid">${PARTS.map(p=>`<section class="ca-part" data-part="${p.key}" tabindex="-1" aria-label="${p.name}">
+const blankImages=d=>!d.images.title&&!d.images.content;
+const isEmpty=d=>blankImages(d)&&!d.title.trim()&&!d.content.trim();
+
+// A stack of news pages. Paste screenshots quickly during class; crop and save them later.
+export function currentAffairsView(host,{toast,popup,save,back,today,fullDate}){
+ host.innerHTML=`<div class="ca-book">
+ <div class="ca-bar">
+  <button type="button" data-go="-1" aria-label="Previous news">‹ Prev</button>
+  <div class="ca-chips" role="group" aria-label="News pages"></div>
+  <button type="button" data-go="1" aria-label="Next news">Next ›</button>
+  <span class="ca-count" role="status"></span>
+  <button type="button" class="quiet" data-delete>Delete this</button>
+ </div>
+ <div class="ca-pages">Loading your screenshots…</div></div>`;
+ const root=host.querySelector('.ca-book'),pages=root.querySelector('.ca-pages'),chips=root.querySelector('.ca-chips');
+ let drafts=[],at=0,lastId=0,warned=false;
+ const built=new Map();
+
+ const warn=e=>{console.error(e);if(!warned){warned=true;toast('This browser cannot keep screenshots. Save them before leaving this screen.')}};
+ const persist=d=>{
+  clearTimeout(d.timer);
+  if(!drafts.includes(d)||!root.isConnected)return;
+  const {id,date,title,content,images}=d;
+  (isEmpty(d)?removeDraft(id):putDraft({id,date,title,content,images})).catch(warn);
+ };
+ const later=d=>{clearTimeout(d.timer);d.timer=setTimeout(persist,300,d)};
+ const newDraft=()=>{
+  lastId=Math.max(Date.now(),lastId+1);
+  const d={id:lastId,date:drafts.at(-1)?.date||today(),title:'',content:'',images:{}};
+  drafts.push(d);return d;
+ };
+
+ const bar=()=>{
+  chips.innerHTML=drafts.map((d,i)=>`<button type="button" data-page="${i}" class="${i===at?'on':''}${isEmpty(d)?'':' held'}" aria-label="News ${i+1}${isEmpty(d)?', empty':', not saved yet'}"${i===at?' aria-current="page"':''}>${i+1}</button>`).join('');
+  chips.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  const waiting=drafts.filter(d=>!isEmpty(d)).length;
+  root.querySelector('.ca-count').textContent=waiting?`${waiting} waiting to be saved`:'Nothing waiting';
+  root.querySelector('[data-go="-1"]').disabled=at===0;
+  root.querySelector('[data-go="1"]').disabled=at===drafts.length-1&&isEmpty(drafts[at]);
+  root.querySelector('[data-delete]').disabled=isEmpty(drafts[at]);
+ };
+
+ const build=d=>{
+  const form=document.createElement('form');form.className='ca';form.noValidate=true;form.tabIndex=-1;
+  form.innerHTML=`<div class="ca-grid">${PARTS.map(p=>`<section class="ca-part" data-part="${p.key}" tabindex="-1" aria-label="${p.name}">
   <div class="ca-head"><h2>${p.name}</h2><button type="button" class="ca-big" aria-pressed="false">Enlarge</button></div>
   ${p.field}
   <div class="ca-drop" tabindex="0">
-   <span>Click here and press <kbd>Ctrl</kbd> + <kbd>V</kbd> to paste an image</span>
+   <span>Press <kbd>Ctrl</kbd> + <kbd>V</kbd> to paste a screenshot</span>
    <label class="ca-file">Choose image<input type="file" accept="image/*"></label>
   </div>
   <div class="ca-crop" hidden>
    <div class="ca-stage"><canvas tabindex="0" aria-label="${p.name} image crop. Arrow keys move the selection."></canvas></div>
-   <p class="ca-hint">Drag over the text and let go to read it. Move or resize the box, or use the arrow keys (Shift is faster), to read again.</p>
+   <p class="ca-hint">Drag over the text and let go to read it. With a crop selected, arrow keys move it (Shift is faster).</p>
    <div class="ca-actions">
     <button type="button" data-act="clear">Clear crop</button>
     <label class="ca-file">Replace<input type="file" accept="image/*"></label>
@@ -54,50 +97,126 @@ export function currentAffairsView(host,{toast,popup,save,back,next,today,fullDa
   <p class="ca-status" role="status"></p>
  </section>`).join('')}</div>
  <div class="ca-foot">
-  <label>Edition date<input type="date" class="field" id="ca-date" value="${today}" required></label>
-  <p>Check the title, content and date, then save.</p>
+  <label>Edition date<input type="date" class="field" name="date" required></label>
+  <p>Paste now, crop and save whenever you are free.</p>
   <button type="button" class="quiet" data-back>Back</button>
   <button type="submit" class="primary">Save to daily book</button>
- </div>
-</form>`;
+ </div>`;
+  const busy=new Set(),parts={};
+  const title=form.querySelector('#ca-title'),content=form.querySelector('#ca-content'),date=form.querySelector('[name=date]');
+  // ids must stay unique although several pages exist at once
+  title.removeAttribute('id');content.removeAttribute('id');title.name='title';content.name='content';
+  title.value=d.title;content.value=d.content;date.value=d.date;
+  const changed=()=>{d.title=title.value;d.content=content.value;d.date=date.value;later(d);bar()};
+  form.oninput=changed;date.onchange=changed;
+  form.querySelectorAll('.ca-part').forEach(part=>{
+   const key=part.dataset.part;
+   parts[key]=setup(part,{busy,toast,changed,keep:blob=>{if(blob)d.images[key]=blob;else delete d.images[key];persist(d);bar()}});
+   if(d.images[key])parts[key].setImage(d.images[key],true);
+  });
+  form.querySelector('[data-back]').onclick=back;
+  // "Enlarge" gives one section the whole width for precise cropping.
+  const grid=form.querySelector('.ca-grid');
+  form.querySelectorAll('.ca-big').forEach(b=>b.onclick=()=>{
+   const part=b.closest('.ca-part'),on=!part.classList.contains('big');
+   grid.classList.toggle('one',on);
+   form.querySelectorAll('.ca-part').forEach(x=>{const big=on&&x===part;x.classList.toggle('big',big);const t=x.querySelector('.ca-big');t.textContent=big?'Show both':'Enlarge';t.setAttribute('aria-pressed',big)});
+  });
+  // Stop a file dropped on the screen from replacing the app with the image.
+  form.ondragover=e=>e.preventDefault();
+  form.ondrop=e=>e.preventDefault();
+  title.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
 
- const form=host.querySelector('.ca'),busy=new Set();
- form.querySelectorAll('.ca-part').forEach(part=>setup(part,busy,toast));
- form.querySelector('[data-back]').onclick=back;
- // "Enlarge" gives one section the whole width for precise cropping.
- const grid=form.querySelector('.ca-grid');
- form.querySelectorAll('.ca-big').forEach(b=>b.onclick=()=>{
-  const part=b.closest('.ca-part'),on=!part.classList.contains('big');
-  grid.classList.toggle('one',on);
-  form.querySelectorAll('.ca-part').forEach(x=>{const big=on&&x===part;x.classList.toggle('big',big);const t=x.querySelector('.ca-big');t.textContent=big?'Show both':'Enlarge';t.setAttribute('aria-pressed',big)});
- });
- // Stop a file dropped on the screen from replacing the app with the image.
- form.ondragover=e=>e.preventDefault();
- form.ondrop=e=>e.preventDefault();
- // Enter in the title box should not save before the review.
- form.querySelector('#ca-title').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
-
- form.onsubmit=async e=>{
-  e.preventDefault();
-  const title=form.querySelector('#ca-title').value.trim(),date=form.querySelector('#ca-date').value;
-  const points=form.querySelector('#ca-content').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-  if(busy.size)return toast('Wait for the image to finish reading.');
-  if(!title)return toast('Enter a title.');
-  if(!date)return toast('Choose the edition date.');
-  const button=form.querySelector('[type=submit]');button.disabled=true;button.textContent='Saving…';
-  try{
-   const synced=await save(date,{title,points});
-   popup(synced?`News added to ${fullDate(date)}.`:'Saved on this device. It will sync when you are online.');
-   // Start a fresh entry with the same date, unless you have already moved elsewhere.
-   if(form.isConnected)next(date);
-  }catch(error){
-   console.error(error);button.disabled=false;button.textContent='Save to daily book';
-   toast('Could not save. Check your connection and sign-in.');
-  }
+  form.onsubmit=async e=>{
+   e.preventDefault();
+   const heading=title.value.trim(),day=date.value,points=content.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+   if(busy.size)return toast('Wait for the image to finish reading.');
+   if(!heading)return toast('Enter a title.');
+   if(!day)return toast('Choose the edition date.');
+   const button=form.querySelector('[type=submit]');button.disabled=true;button.textContent='Saving…';busy.add('save');
+   try{
+    const synced=await save(day,{title:heading,points});
+    popup(synced?`News added to ${fullDate(day)}.`:'Saved on this device. It will sync when you are online.');
+    remove(d);
+   }catch(error){
+    console.error(error);busy.delete('save');button.disabled=false;button.textContent='Save to daily book';
+    toast('Could not save. Your screenshot is still here.');
+   }
+  };
+  pages.append(form);
+  const page={form,parts,busy};built.set(d.id,page);return page;
  };
+
+ const show=i=>{
+  // An empty page left behind in the middle of the stack is dropped.
+  const old=drafts[at];
+  at=Math.max(0,Math.min(i,drafts.length-1));
+  if(old&&old!==drafts[at]&&old!==drafts.at(-1)&&isEmpty(old)){const k=drafts.indexOf(old);drafts.splice(k,1);built.get(old.id)?.form.remove();built.delete(old.id);if(k<at)at--}
+  const d=drafts[at],page=built.get(d.id)||build(d);
+  built.forEach((p,id)=>p.form.hidden=id!==d.id);
+  // Release far-away pages so dozens of screenshots do not fill the memory.
+  drafts.forEach((x,k)=>{const p=built.get(x.id);if(p&&Math.abs(k-at)>2&&!p.busy.size){persist(x);p.form.remove();built.delete(x.id)}});
+  bar();page.form.focus({preventScroll:true});
+  return page;
+ };
+ const go=step=>{
+  if(step>0&&at===drafts.length-1){if(isEmpty(drafts[at]))return;newDraft()}
+  show(at+step);
+ };
+ function remove(d){
+  const k=drafts.indexOf(d);if(k<0)return;
+  clearTimeout(d.timer);drafts.splice(k,1);removeDraft(d.id).catch(warn);
+  built.get(d.id)?.form.remove();built.delete(d.id);
+  if(!root.isConnected)return;
+  if(!drafts.length)newDraft();
+  if(k<at)at--;
+  show(at);
+ }
+
+ root.querySelector('.ca-bar').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.go)go(+b.dataset.go);
+  else if(b.dataset.page)show(+b.dataset.page);
+  else if(b.hasAttribute('data-delete')&&confirm(`Delete news ${at+1} and its screenshot?`))remove(drafts[at]);
+ };
+
+ // Paste anywhere: both sections get the screenshot; if this page is full, it starts the next news.
+ // Click inside one section first to paste into that section only.
+ const paste=e=>{
+  if(!root.isConnected)return stopListening();
+  const data=e.clipboardData,item=[...(data?.items||[])].find(x=>x.type.startsWith('image/'));
+  if(!item||!drafts.length||(e.target.matches?.('input,textarea')&&data.getData('text/plain')))return;
+  e.preventDefault();
+  const file=item.getAsFile(),section=e.target.closest?.('.ca-part');
+  if(section&&root.contains(section))return built.get(drafts[at].id).parts[section.dataset.part].setImage(file);
+  let d=drafts[at];
+  if(d.images.title&&d.images.content){
+   if(!isEmpty(drafts.at(-1)))newDraft();
+   show(drafts.length-1);d=drafts[at];
+  }
+  const page=built.get(d.id);
+  for(const {key} of PARTS)if(!d.images[key])page.parts[key].setImage(file);
+  toast(`News ${at+1}: screenshot held.`);
+ };
+ const keys=e=>{
+  if(!root.isConnected)return stopListening();
+  if(e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.target.matches?.('input,textarea,select'))return;
+  const step={ArrowLeft:-1,ArrowRight:1}[e.key];
+  if(step&&drafts.length){e.preventDefault();go(step)}
+ };
+ const stopListening=()=>{document.removeEventListener('paste',paste);document.removeEventListener('keydown',keys)};
+ document.addEventListener('paste',paste);document.addEventListener('keydown',keys);
+
+ // Open on a fresh page, ready to paste; earlier screenshots are to the left.
+ allDrafts().catch(e=>{warn(e);return []}).then(list=>{
+  if(!root.isConnected)return;
+  drafts=list;lastId=drafts.at(-1)?.id||0;newDraft();
+  pages.textContent='';at=drafts.length-1;show(at);
+  navigator.storage?.persist?.().catch(()=>{});
+ });
 }
 
-function setup(part,busy,toast){
+function setup(part,{busy,toast,keep,changed}){
  const key=part.dataset.part,q=s=>part.querySelector(s);
  const stage=q('.ca-stage'),field=q('.ca-text'),drop=q('.ca-drop'),tools=q('.ca-crop'),canvas=q('canvas'),ctx=canvas.getContext('2d'),status=q('.ca-status');
  // crop is held in canvas pixels. version changes whenever the image does, so late results are ignored.
@@ -138,8 +257,9 @@ function setup(part,busy,toast){
   part.querySelectorAll('input[type=file]').forEach(i=>i.value='');
  };
 
- const setImage=blob=>{
+ const setImage=(blob,restore)=>{
   if(!blob?.type.startsWith('image/'))return toast('Choose or paste an image.');
+  if(!restore)keep(blob);
   const mine=++version,img=new Image(),url=URL.createObjectURL(blob);
   img.onload=()=>{
    URL.revokeObjectURL(url);
@@ -149,18 +269,12 @@ function setup(part,busy,toast){
    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
    drop.hidden=true;tools.hidden=false;
    status.textContent='Image ready. Drag over the text you want.';
-   fitImage();canvas.focus({preventScroll:true});
+   fitImage();
   };
-  img.onerror=()=>{URL.revokeObjectURL(url);toast('This image could not be opened.')};
+  img.onerror=()=>{URL.revokeObjectURL(url);if(mine===version)keep(null);toast('This image could not be opened.')};
   img.src=url;
  };
 
- // Paste works anywhere in the section. Ordinary text pastes into the field as usual.
- part.addEventListener('paste',e=>{
-  const data=e.clipboardData,item=[...(data?.items||[])].find(x=>x.type.startsWith('image/'));
-  if(!item||(e.target===field&&data.getData('text/plain')))return;
-  e.preventDefault();setImage(item.getAsFile());
- });
  part.querySelectorAll('input[type=file]').forEach(i=>i.onchange=()=>{if(i.files[0])setImage(i.files[0]);i.value=''});
  drop.onclick=e=>{if(!e.target.closest('label'))drop.focus()};
  drop.ondragover=e=>e.preventDefault();
@@ -212,10 +326,9 @@ function setup(part,busy,toast){
  canvas.onkeydown=e=>{
   const move={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
   if(e.key==='Escape'){stop();return}
-  if(!move||!image)return;
+  // Without a crop (or with Ctrl) the arrows change the news page instead.
+  if(!move||!image||!crop||e.ctrlKey||e.metaKey)return;
   e.preventDefault();
-  // With no crop yet, the first arrow press makes one in the middle.
-  if(!crop){crop={x:canvas.width*.1,y:canvas.height*.1,w:canvas.width*.8,h:canvas.height*.8};draw();return readSoon()}
   // One press moves 1 screen pixel, or 10 with Shift.
   const step=(e.shiftKey?10:1)*unit();
   crop.x=clamp(crop.x+move[0]*step,0,canvas.width-crop.w);
@@ -227,7 +340,7 @@ function setup(part,busy,toast){
  const stop=()=>{clearTimeout(timer);version++;crop=null;busy.delete(key);status.textContent='';draw()};
 
  q('[data-act=clear]').onclick=stop;
- q('[data-act=remove]').onclick=()=>{reset();drop.focus()};
+ q('[data-act=remove]').onclick=()=>{reset();keep(null);drop.focus()};
 
  async function readCrop(){
   clearTimeout(timer);
@@ -251,7 +364,7 @@ function setup(part,busy,toast){
    const cut=text.length>field.maxLength;text=text.slice(0,field.maxLength);
    const typed=field.value.trim();
    if(typed&&field.value!==lastRead&&!confirm(`Replace the text already in the ${key} box?`)){status.textContent='Your text was kept.';return}
-   field.value=text;lastRead=field.value;
+   field.value=text;lastRead=field.value;changed();
    status.textContent=cut?'Text added but shortened to fit. Please check it.':'Text added. Check and edit it above.';
   }catch(error){
    console.error(error);
@@ -262,4 +375,5 @@ function setup(part,busy,toast){
    else if(mine===version)busy.delete(key);
   }
  }
+ return {setImage};
 }
