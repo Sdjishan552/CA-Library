@@ -603,3 +603,5 @@ body.topic-editing .book{margin:0}
 .contents button.bare,.line.bare{background:#fff7e0;box-shadow:inset 3px 0 0 #e0a11b}
 .contents button.bare{padding-left:10px}.line.bare{padding-left:9px}
 .bare-tag,.line span.bare-tag,.line .bare-tag{display:inline-block;margin-left:6px;padding:0 7px;border:1px solid #efd088;border-radius:99px;background:#fff;color:#8a5a00;font-size:.68em;font-style:normal;font-weight:700;line-height:1.6;vertical-align:middle;white-space:nowrap}
+
+.d-stats{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}@media(max-width:799px){.d-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
