@@ -4,7 +4,7 @@ import {boosterView,autoUpdate} from './booster.js';
 import {exportView} from './export.js';
 import {homeView} from './home.js';
 import {curl} from './page-turn.js';
-import {currentAffairsView} from './current-affairs.js';
+import {currentAffairsView,topicEditor} from './current-affairs.js';
 const F='https://www.gstatic.com/firebasejs/13.5.1/firebase-';
 const [{initializeApp},A,D,K]=await Promise.all(['app','auth','firestore','app-check'].map(n=>import(F+n+'.js')));
 const fb=initializeApp(firebaseConfig);
@@ -40,7 +40,7 @@ A.onAuthStateChanged(auth,u=>{
  };
  D.onSnapshot(col('days'),s=>acceptDays(s),e=>{console.error('Firestore listener failed:',e);toast('Could not load live library updates: '+e.message)});
 });
-function go(v){view=v;app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast)})[v]()}
+function go(v){view=v;document.body.classList.remove('topic-editing');app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast)})[v]()}
 nav.onclick=e=>{const b=e.target.closest('button[data-v]');if(b)go(b.dataset.v)};
 
 const fullDate=d=>new Date(d+'T12:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
@@ -109,21 +109,27 @@ function renderTopicImage(container,image,d,index){
 let flip=()=>{};
 addEventListener('keydown',e=>{if(view==='read'&&!e.target.closest('input,textarea')){if(e.key==='ArrowRight')flip(1);if(e.key==='ArrowLeft')flip(-1)}});
 function fit(el){
+ if(el.classList.contains('editing'))return;
  el.style.fontSize='';
  let size=19;el.style.fontSize=size+'px';
  for(;el.scrollHeight>el.clientHeight+1&&size>13;)el.style.fontSize=(size-=.5)+'px';
 }
-function read(d,start=0){view='read';document.body.classList.remove('home-screen','add-screen','ca-mode');document.body.classList.add('reading');app.scrollTop=0;
+function read(d,start=0){view='read';document.body.classList.remove('topic-editing');document.body.classList.remove('home-screen','add-screen','ca-mode');document.body.classList.add('reading');app.scrollTop=0;
  const last=d.items.length;let editingTopic=false;
  const page=n=>n===0
   ?`<span class="eyebrow">${fullDate(d.date)}</span><h1>Daily edition</h1><p>Contents · ${last} topics</p><ol class="contents">${d.items.map((x,i)=>`<li><button data-p="${i+1}">${String(i+1).padStart(2,'0')} &nbsp; ${esc(x.title)}</button></li>`).join('')}</ol>`
-  :editingTopic?`<span class="eyebrow">Edit topic ${n} of ${last}</span><form class="saved-topic-form"><label class="field-label" for="saved-title">Topic heading</label><input class="field" id="saved-title" value="${esc(d.items[n-1].title)}" required><label class="field-label" for="saved-points">Points <span class="label-help">one point per line</span></label><textarea class="field saved-points" id="saved-points" rows="${Math.max(5,Math.min(12,(d.items[n-1].points||[]).length+1))}">${esc((d.items[n-1].points||[]).join('\n'))}</textarea><p class="edit-hint">These edits update the saved edition in your library.</p><div class="saved-edit-actions"><button type="button" class="secondary" data-cancel-topic>Cancel</button><button type="submit" class="primary">Save changes</button></div></form>`
   :`<span class="eyebrow">Topic ${n} of ${last}</span><h1>${esc(d.items[n-1].title)}</h1><figure class="topic-visual" data-date="${d.date}" data-topic="${n-1}"><div class="image-loading"><span class="image-pulse"></span><span>Finding a related image…</span></div></figure>${points(d.items[n-1],true)}<details class="add-point"><summary>＋ Add my own point</summary><form class="point-form"><label for="personal-point">Add information you want to remember</label><textarea id="personal-point" maxlength="1200" placeholder="Write your note for this topic…" required></textarea><div class="point-actions"><small>Saved with this topic in your library.</small><button class="primary" type="submit">Save point</button></div></form></details><footer class="page-footer"><span>${fullDate(d.date)}</span><span>${n} / ${last}</span></footer>`;
- const sheet=n=>{const el=document.createElement('article');el.className='page';el.innerHTML=page(n);if(n===0)el.classList.add('toc-page');if(n>0)loadTopicImage(d,n-1,el.querySelector('.topic-visual'));return el};
+ const sheet=n=>{const el=document.createElement('article');el.className='page';if(editingTopic&&n>0){el.classList.add('editing');openEditor(el,n-1);return el}el.innerHTML=page(n);if(n===0)el.classList.add('toc-page');if(n>0)loadTopicImage(d,n-1,el.querySelector('.topic-visual'));return el};
  show(`<div class="reader-top"><div><div class="reader-title">${fullDate(d.date)}</div><div class="reader-count">${last} topics in this edition</div></div><div class="reader-tools"><button class="secondary" id="back">← Library</button><button class="secondary" id="edit-topic">Edit contents</button><button class="secondary" id="bookmark">☆ Save topic</button><button class="secondary" id="del-topic">Delete topic</button><button class="quiet" id="del">Delete edition</button></div></div><div class="book"></div><div class="reader-controls"><button class="secondary" id="prev">← Previous</button><button class="quiet" id="toc">Contents</button><button class="primary" id="nxt">Next topic →</button></div><div class="reader-progress"><i></i></div>`);
  const book=$('.book');let n=Math.min(Math.max(0,start),last),finishTurn=null;book.append(sheet(n));
  const refit=()=>book.querySelectorAll(':scope>.page').forEach(fit);
  new ResizeObserver(refit).observe(book);new MutationObserver(refit).observe(book,{childList:true,subtree:true});book.addEventListener('toggle',refit,true);refit();document.fonts.ready.then(refit);
+ const stopEditing=()=>{editingTopic=false;document.body.classList.remove('topic-editing');book.replaceChildren(sheet(n))};
+ const openEditor=(el,at)=>topicEditor(el,{title:d.items[at].title,points:d.items[at].points||[],toast,cancel:stopEditing,save:async(title,points)=>{
+  const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===at?{...x,title,points}:x);
+  try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;if(el.isConnected)stopEditing();toast('Topic contents updated.');return true}
+  catch(e){console.error(e);toast('Could not save these edits. Please retry.');return false}
+ }});
  const near=k=>days[days.findIndex(x=>x.date===d.date)+k];
  // Saves a change to the reader's own notes on one topic, then redraws that page.
  const changeNotes=async(at,change,message)=>{
@@ -135,15 +141,15 @@ function read(d,start=0){view='read';document.body.classList.remove('home-screen
 
  const mark=()=>{$('#prev').disabled=n===0&&!near(-1);$('#prev').textContent=n===0&&near(-1)?'Previous day':'Previous';$('#nxt').disabled=n===last&&!near(1);$('#nxt').textContent=n===last&&near(1)?'Next day':'Next page';$('.reader-progress i').style.transform=`scaleX(${last?n/last:1})`;$('#bookmark').hidden=n===0;$('#edit-topic').hidden=n===0;$('#del-topic').hidden=n===0;$('#bookmark').textContent=n>0&&d.items[n-1].bookmarked?'★ Saved topic':'☆ Save topic'};
  const go2=to=>{
-  if(to<0||to>last||to===n)return;
+  if(editingTopic||to<0||to>last||to===n)return;
   finishTurn?.();
   const fwd=to>n,old=book.querySelector(':scope>.page'),el=sheet(to);n=to;mark();book.append(el);fit(el);
   if(matchMedia('(prefers-reduced-motion:reduce)').matches){old.remove();return}
   finishTurn=curl(book,fwd?old:el,fwd,()=>{old.remove();finishTurn=null});
  };
- flip=step=>{const to=n+step;if(to>=0&&to<=last)return go2(to);const o=near(step);if(o&&!finishTurn)read(o,step<0?o.items.length:0)};mark();
+ flip=step=>{if(editingTopic)return;const to=n+step;if(to>=0&&to<=last)return go2(to);const o=near(step);if(o&&!finishTurn)read(o,step<0?o.items.length:0)};mark();
  $('#prev').onclick=()=>flip(-1);$('#nxt').onclick=()=>flip(1);$('#toc').onclick=()=>go2(0);
- $('#edit-topic').onclick=()=>{if(n===0)return;finishTurn?.();editingTopic=true;book.replaceChildren(sheet(n));scrollTo(0,0)};
+ $('#edit-topic').onclick=()=>{if(n===0)return;finishTurn?.();editingTopic=true;document.body.classList.add('topic-editing');book.replaceChildren(sheet(n));scrollTo(0,0)};
  $('#bookmark').onclick=async()=>{if(n===0)return;const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===n-1?{...x,bookmarked:!x.bookmarked}:x);latest.items=items;d.items=items;try{await D.updateDoc(D.doc(col('days'),d.date),{items});mark();toast(items[n-1].bookmarked?'Topic saved for revision.':'Topic removed from saved topics.')}catch(e){console.error(e);toast('Could not save this topic. Please retry.')}};
  book.onclick=e=>{const note=e.target.closest('li.mine');
   if(note){
@@ -152,8 +158,8 @@ function read(d,start=0){view='read';document.body.classList.remove('home-screen
    if(e.target.closest('[data-mine-del]')){if(confirm('Delete this note?'))changeNotes(at,list=>list.filter((_,i)=>i!==k),'Note deleted.');return}
    if(e.target.closest('[data-mine-cancel]')){book.replaceChildren(sheet(n));return}
   }
-  const t=e.target.closest('[data-p]');if(t)go2(+t.dataset.p);if(e.target.closest('[data-cancel-topic]')){editingTopic=false;book.replaceChildren(sheet(n))}};
- book.onsubmit=async e=>{if(e.target.matches('.saved-topic-form')){e.preventDefault();const title=$('#saved-title').value.trim(),points=$('#saved-points').value.split(/\r?\n/).map(p=>p.replace(/^\s*[•●▪◦‣-]\s*/,'').trim()).filter(Boolean);if(!title)return toast('A topic needs a heading.');const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===n-1?{...x,title,points}:x);try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;editingTopic=false;book.replaceChildren(sheet(n));toast('Topic contents updated.')}catch(x){console.error(x);toast('Could not save these edits. Please retry.')}return}if(e.target.matches('.image-search-form')){e.preventDefault();const term=e.target.querySelector('.image-query').value.trim();if(term)loadTopicImage(d,n-1,e.target.closest('.topic-visual'),true,term);return}if(!e.target.matches('.point-form,.mine-form'))return;e.preventDefault();const text=e.target.querySelector('textarea').value.trim();if(!text)return;if(e.target.matches('.mine-form')){const k=+e.target.closest('li.mine').dataset.mine;changeNotes(n-1,list=>(list[k]=text,list),'Note updated.')}else changeNotes(n-1,list=>[...list,text],'Your note was added.')};
+  const t=e.target.closest('[data-p]');if(t)go2(+t.dataset.p);};
+ book.onsubmit=async e=>{if(e.target.matches('.image-search-form')){e.preventDefault();const term=e.target.querySelector('.image-query').value.trim();if(term)loadTopicImage(d,n-1,e.target.closest('.topic-visual'),true,term);return}if(!e.target.matches('.point-form,.mine-form'))return;e.preventDefault();const text=e.target.querySelector('textarea').value.trim();if(!text)return;if(e.target.matches('.mine-form')){const k=+e.target.closest('li.mine').dataset.mine;changeNotes(n-1,list=>(list[k]=text,list),'Note updated.')}else changeNotes(n-1,list=>[...list,text],'Your note was added.')};
  let x0,y0;book.ontouchstart=e=>{x0=e.target.closest('textarea,input')?NaN:e.touches[0].clientX;y0=e.touches[0].clientY};
  book.ontouchend=e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)flip(dx<0?1:-1)};
  $('#del-topic').onclick=async()=>{
