@@ -24,6 +24,8 @@ export function homeView(app,days,{esc,read,go,sync}){
   <button data-go="saved"><strong>${saved.length}</strong>Saved</button>
   <button data-go="test"><strong>10</strong>Question test</button>
   <button data-go="booster"><strong>31</strong>CMs and Governors</button>
+  <button data-go="rivers"><strong>🌊</strong>Rivers of India</button>
+  <button data-go="bengal"><strong>🐅</strong>Rivers of West Bengal</button>
  </section>
  <section class="panel d-cal"><div class="p-head"><h2 id="c-title"></h2><span><button id="c-prev" aria-label="Previous month">‹</button><button id="c-next" aria-label="Next month">›</button></span></div>
   <div class="cal-week">${'Mon,Tue,Wed,Thu,Fri,Sat,Sun'.split(',').map(x=>`<span>${x}</span>`).join('')}</div><div class="cal-grid"></div><p class="cal-note"></p></section>
