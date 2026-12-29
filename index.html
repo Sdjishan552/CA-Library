@@ -4,15 +4,69 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>CA Library</title>
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#f3f0ff">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="style.css?v=rivers-1">
+  <!-- Loading screen: kept inline so it paints before style.css extras, app.js or Firebase arrive. -->
+  <style>
+    #splash{position:fixed;inset:0;z-index:100;display:grid;place-items:center;overflow:hidden;color:#2d2766;text-align:center;font-family:Figtree,system-ui,sans-serif;background:linear-gradient(135deg,#f3f0ff 0%,#f5fbff 48%,#fff6ef 100%);transform-origin:left center;backface-visibility:hidden}
+    #splash .glow{position:absolute;width:60vmax;height:60vmax;border-radius:50%;filter:blur(70px);opacity:.35;animation:sp-drift 9s ease-in-out infinite alternate}
+    #splash .g1{background:#c4b8ff;top:-25vmax;left:-20vmax}
+    #splash .g2{background:#ffd3b5;bottom:-30vmax;right:-20vmax;animation-delay:-4s}
+    #splash .sp-core{position:relative;padding:24px;width:min(100%,440px)}
+    .sp-book{position:relative;width:176px;height:116px;margin:0 auto 30px;perspective:700px;animation:sp-rise .7s cubic-bezier(.2,.8,.2,1) both}
+    .sp-cover{position:absolute;inset:-7px;border-radius:12px;background:linear-gradient(135deg,#9d8cf2,#6a55d9);box-shadow:0 22px 40px -16px #6a55d999}
+    .sp-half,.sp-leaf{position:absolute;top:0;bottom:0;width:50%;background:repeating-linear-gradient(#0000 0 12px,#c9cdea 12px 14px) 50% 50%/70% 70% no-repeat,#fff}
+    .sp-half.l{left:0;border-radius:6px 0 0 6px;box-shadow:inset -14px 0 18px -12px #0005}
+    .sp-half.r,.sp-leaf{left:50%;border-radius:0 6px 6px 0;box-shadow:inset 14px 0 18px -12px #0005}
+    .sp-leaf{transform-origin:left center;animation:sp-flip 1.8s cubic-bezier(.45,.05,.3,1) infinite}
+    .sp-leaf:nth-of-type(5){animation-delay:.22s}
+    .sp-leaf:nth-of-type(6){animation-delay:.44s}
+    .sp-name{font-size:clamp(2rem,8vw,2.7rem);font-weight:700;letter-spacing:-.01em;line-height:1.2;white-space:nowrap}
+    .sp-name span{display:inline-block;white-space:pre;animation:sp-rise .6s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i)*45ms + .15s)}
+    .sp-tag{margin:6px 0 0;color:#5d628a;font-size:1rem;animation:sp-rise .6s .65s both}
+    .sp-words{position:relative;height:1.6em;margin-top:16px;font-size:.82rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#6a55d9}
+    .sp-words span{position:absolute;inset:0;opacity:0;animation:sp-word 5s infinite;animation-delay:calc(var(--i)*1s)}
+    .sp-bar{width:200px;height:3px;margin:22px auto 10px;border-radius:9px;background:#6a55d924;overflow:hidden}
+    .sp-bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#6a55d9,#ff9f68);transform:scaleX(.08);transform-origin:left;transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+    #sp-status{margin:0;min-height:1.6em;font-size:.82rem;color:#66708f}
+    #splash button{display:none;margin:12px auto 0;padding:8px 22px;border:0;border-radius:99px;background:#6a55d9;color:#fff;font:600 .9rem Figtree,system-ui,sans-serif;cursor:pointer}
+    #splash.stuck button{display:block}
+    #splash.leave{pointer-events:none;animation:sp-turn .8s cubic-bezier(.6,0,.3,1) forwards}
+    body.sp-enter .dash>*,body.sp-enter .welcome>*{animation:sp-rise .65s cubic-bezier(.2,.8,.2,1) both;animation-delay:.25s}
+    body.sp-enter .dash>:nth-child(2){animation-delay:.33s}
+    body.sp-enter .dash>:nth-child(3){animation-delay:.41s}
+    body.sp-enter .dash>:nth-child(n+4){animation-delay:.49s}
+    @keyframes sp-rise{from{opacity:0;transform:translateY(14px)}}
+    @keyframes sp-flip{0%,8%{transform:rotateY(0)}72%,100%{transform:rotateY(-180deg)}}
+    @keyframes sp-word{0%{opacity:0;transform:translateY(8px)}4%,18%{opacity:1;transform:none}22%,100%{opacity:0;transform:translateY(-8px)}}
+    @keyframes sp-drift{to{transform:translate(8vmax,6vmax) scale(1.15)}}
+    @keyframes sp-turn{from{transform:perspective(2400px) rotateY(0);filter:brightness(1)}75%{opacity:1}to{transform:perspective(2400px) rotateY(92deg);filter:brightness(.92);box-shadow:18px 6px 38px #2d276640;opacity:0}}
+    @media(max-height:480px){.sp-book{zoom:.6;margin-bottom:18px}}
+    @media(prefers-reduced-motion:reduce){
+      #splash *,body.sp-enter .dash>*,body.sp-enter .welcome>*{animation:none!important}
+      .sp-leaf{display:none}.sp-words span:first-child{opacity:1}
+      #splash.leave{animation:none;opacity:0;transition:opacity .25s}
+    }
+  </style>
 </head>
 <body>
+  <div id="splash">
+    <div class="glow g1"></div><div class="glow g2"></div>
+    <div class="sp-core">
+      <div class="sp-book" aria-hidden="true"><div class="sp-cover"></div><div class="sp-half l"></div><div class="sp-half r"></div><div class="sp-leaf"></div><div class="sp-leaf"></div><div class="sp-leaf"></div></div>
+      <div class="sp-name" role="img" aria-label="CA Library"><span style="--i:0">C</span><span style="--i:1">A</span><span style="--i:2"> </span><span style="--i:3">L</span><span style="--i:4">i</span><span style="--i:5">b</span><span style="--i:6">r</span><span style="--i:7">a</span><span style="--i:8">r</span><span style="--i:9">y</span></div>
+      <p class="sp-tag">Today’s news. Exam-day memory.</p>
+      <div class="sp-words" aria-hidden="true"><span style="--i:0">Daily editions</span><span style="--i:1">Active recall</span><span style="--i:2">Mock tests</span><span style="--i:3">River atlas</span><span style="--i:4">Key people</span></div>
+      <div class="sp-bar" aria-hidden="true"><i></i></div>
+      <p id="sp-status" role="status">Opening your library…</p>
+      <button type="button">Try again</button>
+    </div>
+  </div>
   <nav id="nav" aria-label="Main" hidden>
     <button type="button" class="brand" data-v="library" title="Home" aria-label="CA Library home"><img src="icon-192.png" alt=""><span>CA Library</span></button>
     <button data-v="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add PDF</button>
@@ -22,8 +76,43 @@
     <button data-v="rivers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3c-4 6 4 12 0 18M16 3c-4 6 4 12 0 18"/></svg>Rivers</button>
     <button data-v="export"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Export</button>
   </nav>
-  <main id="app">Loading…</main>
+  <main id="app"></main>
   <div id="toast" role="status"></div>
+  <script>
+  // Removes the loading screen once app.js has drawn its first real screen.
+  (()=>{
+    const splash=document.getElementById('splash'),app=document.getElementById('app'),nav=document.getElementById('nav');
+    const bar=splash.querySelector('.sp-bar i'),status=document.getElementById('sp-status'),theme=document.querySelector('meta[name=theme-color]');
+    let seen=false;try{seen=sessionStorage.getItem('splashed')==='1';sessionStorage.setItem('splashed','1')}catch{}
+    const start=performance.now(),minimum=seen?500:1800;
+    let progress=.08,done=false;
+    const set=p=>{progress=p;bar.style.transform=`scaleX(${p})`};
+    const creep=setInterval(()=>set(progress+(.9-progress)*.12),350);
+    // The menu appears as soon as sign-in is confirmed.
+    const signedIn=new MutationObserver(()=>{if(!nav.hidden)status.textContent='Arranging your editions…'});
+    signedIn.observe(nav,{attributes:true,attributeFilter:['hidden']});
+    const fail=text=>{if(done)return;status.textContent=text;splash.classList.add('stuck')};
+    const slow=setTimeout(()=>fail(navigator.onLine?'This is taking longer than usual.':'You are offline. Connect and try again.'),12000);
+    const rejected=()=>fail('The app could not load. Check your connection.');
+    addEventListener('unhandledrejection',rejected);
+    splash.querySelector('button').onclick=()=>location.reload();
+    const leave=()=>{
+      set(1);status.textContent='Ready';
+      setTimeout(()=>{
+        document.body.classList.add('sp-enter');splash.classList.add('leave');theme.content='#ffffff';
+        setTimeout(()=>splash.remove(),850);
+        setTimeout(()=>document.body.classList.remove('sp-enter'),1500);
+      },250);
+    };
+    const ready=new MutationObserver(()=>{
+      if(done||!app.firstElementChild)return;
+      done=true;ready.disconnect();signedIn.disconnect();clearInterval(creep);clearTimeout(slow);
+      removeEventListener('unhandledrejection',rejected);splash.classList.remove('stuck');
+      setTimeout(leave,Math.max(0,minimum-(performance.now()-start)));
+    });
+    ready.observe(app,{childList:true});
+  })();
+  </script>
   <script type="module" src="app.js"></script>
   <script type="module" src="reader.js"></script>
 </body>
