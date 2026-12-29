@@ -589,3 +589,12 @@ body.add-screen.ca-mode #app>.d-head{display:none}
  .ca-actions button,.ca-actions .ca-file{min-height:28px;padding:2px 10px}
  .ca-foot{padding:4px 10px}.ca-foot p{visibility:hidden}.ca-foot button{min-height:34px;padding:4px 16px}.ca-foot .field{min-height:32px;padding:2px 8px}
 }
+
+/* Edit a saved topic, with image cropping. The reader's own controls are hidden meanwhile. */
+body.topic-editing .reader-top,body.topic-editing .reader-controls,body.topic-editing .reader-progress{display:none}
+body.topic-editing .book{margin:0}
+.reading .page.editing{display:block;padding:10px;font-size:16px;background:#f8f7fd}
+.page.editing .ca{height:100%}
+.ca.topic-editor textarea.ca-text{height:150px;min-height:80px;font-size:.92rem}
+@media(max-height:760px){.ca.topic-editor textarea.ca-text{height:110px}.topic-editor .ca-foot p{visibility:visible}}
+@media(max-width:799px){.reading .page.editing{padding:6px}.ca.topic-editor textarea.ca-text{font-size:16px}}
