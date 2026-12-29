@@ -1,4 +1,5 @@
 // Offline MCQ maker: wrong options are always the same kind as the answer.
+import D from './rivers-data.js';
 const L=s=>s.split(',');
 const POOLS={
  state:L('Andhra Pradesh,Arunachal Pradesh,Assam,Bihar,Chhattisgarh,Goa,Gujarat,Haryana,Himachal Pradesh,Jharkhand,Karnataka,Kerala,Madhya Pradesh,Maharashtra,Manipur,Meghalaya,Mizoram,Nagaland,Odisha,Punjab,Rajasthan,Sikkim,Tamil Nadu,Telangana,Tripura,Uttar Pradesh,Uttarakhand,West Bengal'),
@@ -6,6 +7,13 @@ const POOLS={
  country:L('Sri Lanka,Nepal,Bhutan,Bangladesh,China,Japan,Russia,Germany,France,Italy,Brazil,Canada,Australia,Indonesia,Vietnam,Singapore,Maldives,Mauritius,Egypt,Kenya,South Africa,United States,United Kingdom,Saudi Arabia'),
  org:L('RBI,SEBI,ISRO,DRDO,NITI Aayog,NABARD,SIDBI,IRDAI,UPSC,NHAI,BEL,HAL,BHEL,IMF,WHO,UNESCO,UNICEF,WTO,FAO,ILO'),
  person:L('Arindam Bagchi,Vinay Kwatra,Ruchira Kamboj,Taranjit Sandhu,Azim Premji,Ratan Tata,Sudha Murty,Kailash Satyarthi,Catherine Pollard,Amina Mohammed,Antonio Guterres,Sanjay Malhotra,Shaktikanta Das,Ajay Seth,Tuhin Kanta Pandey,V Narayanan')
+};
+const riverQuiz=()=>{const all=[...D.in_.r,...D.wb.r],qs=[];
+ for(const r of all)for(const [key,ask] of [['s','Where does this river rise: '],['e','Where does this river end: '],['t','Which are tributaries of the ']]){
+  const wrong=mix([...new Set(all.map(x=>x[key]).filter(v=>v!==r[key]))]).slice(0,3);
+  qs.push({q:ask+r.n+'?',topic:'',a:r[key],options:mix([r[key],...wrong])});
+ }
+ return mix(qs).slice(0,10);
 };
 const MONTHS=L('January,February,March,April,May,June,July,August,September,October,November,December');
 const mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -56,10 +64,10 @@ export function makeQuiz(days,count=10){
 export function quizView(app,days,esc){
  const months=[...new Set(days.map(d=>d.date.slice(0,7)))];
  const name=m=>MONTHS[+m.slice(5)-1]+' '+m.slice(0,4);
- app.innerHTML=`<header class="d-head"><div><h1>Mock test</h1><p>10 questions from your saved notes.</p></div></header><section class="card quiz"><p>Choose the months to be tested on.</p><select id="scope" class="field"><option value="">All months</option>${months.map(m=>`<option value="${m}">${name(m)}</option>`).join('')}</select><button class="primary" id="start">Start test</button></section>`;
+ app.innerHTML=`<header class="d-head"><div><h1>Mock test</h1><p>10 questions from your saved notes.</p></div></header><section class="card quiz"><p>Choose the months to be tested on.</p><select id="scope" class="field"><option value="">All months</option><option value="rivers">Rivers of India and West Bengal</option>${months.map(m=>`<option value="${m}">${name(m)}</option>`).join('')}</select><button class="primary" id="start">Start test</button></section>`;
  const box=app.querySelector('.quiz');
  box.querySelector('#start').onclick=()=>{
-  const scope=box.querySelector('#scope').value,quiz=makeQuiz(days.filter(d=>d.date.startsWith(scope)));
+  const scope=box.querySelector('#scope').value,quiz=scope==='rivers'?riverQuiz():makeQuiz(days.filter(d=>d.date.startsWith(scope)));
   if(!quiz.length){box.querySelector('p').textContent='Not enough facts yet to make questions. Add more notes.';return}
   let i=0,score=0;const missed=[];
   const ask=()=>{
