@@ -1,3 +1,4 @@
+import {whoView} from './whoswho.js';
 // Static Booster: Chief Ministers and Governors. A saved list shows at once; Wikipedia is rechecked daily.
 const KEY='booster-v3',DAY=864e5;
 const STATES='Andhra Pradesh,Arunachal Pradesh,Assam,Bihar,Chhattisgarh,Goa,Gujarat,Haryana,Himachal Pradesh,Jharkhand,Karnataka,Kerala,Madhya Pradesh,Maharashtra,Manipur,Meghalaya,Mizoram,Nagaland,Odisha,Punjab,Rajasthan,Sikkim,Tamil Nadu,Telangana,Tripura,Uttar Pradesh,Uttarakhand,West Bengal,Delhi,Jammu and Kashmir,Puducherry'.split(',');
@@ -134,18 +135,23 @@ export const autoUpdate=()=>{const d=load();if(d.seed||Date.now()-d.checked>DAY)
 const isNew=p=>Date.now()-Date.parse(p.since)<90*DAY;
 export const latestChanges=(n=4)=>{const d=load();return [['cm','Chief Minister'],['gov','Governor']].flatMap(([t,role])=>Object.entries(d[t]).map(([st,p])=>({st,role:t==='gov'&&UTS.includes(st)?'Lt Governor':role,...p}))).filter(p=>Date.parse(p.since)).sort((a,b)=>Date.parse(b.since)-Date.parse(a.since)).slice(0,n)};
 
-export function boosterView(app,esc){
- app.innerHTML=`<div class="booster"><header class="d-head"><div><h1>CMs and Governors</h1><p id="b-status" role="status"></p></div><div class="d-actions b-tabs"><button data-t="cm" class="on">Chief Ministers</button><button data-t="gov">Governors</button></div></header><div class="month-bar"><input id="b-find" class="field" placeholder="Search a state, name or party"><button id="b-check">Check now</button></div><ul id="b-list" class="b-cards"></ul></div>`;
+export function boosterView(app,esc,focus){
+ app.innerHTML=`<div class="booster"><header class="d-head"><div><h1>Key people</h1><p id="b-status" role="status"></p></div><div class="d-actions b-tabs"><button data-t="cm" class="on">Chief Ministers</button><button data-t="gov">Governors</button><button data-t="who">Other posts</button></div></header><div class="month-bar"><input id="b-find" class="field" placeholder="Search a state, name or party"><button id="b-check">Check now</button></div><ul id="b-list" class="b-cards"></ul><div id="b-who"></div></div>`;
  const box=app.querySelector('.booster'),$=s=>box.querySelector(s);
  let data=load(),tab='cm';
  const status=note=>$('#b-status').textContent=`${data.seed?'Saved list as of':'Last checked'} ${new Date(data.checked).toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'})}. Source: Wikipedia.${note?' '+note:''}`;
  const draw=()=>{
+  const other=tab==='who';
+  for(const s of ['.month-bar','#b-list','#b-status'])$(s).style.display=other?'none':'';
+  $('#b-who').style.display=other?'':'none';
+  if(other)return;
   const term=$('#b-find').value.toLowerCase();
   const list=STATES.map(st=>[st,data[tab][st]]).filter(([st,p])=>p&&`${st} ${p.name} ${tab==='cm'?p.party:''}`.toLowerCase().includes(term)).sort((a,b)=>a[0].localeCompare(b[0]));
   $('#b-list').innerHTML=list.map(([st,p])=>`<li><span class="b-state">${st}${tab==='gov'&&UTS.includes(st)?' · Lt Governor':''}</span><span class="b-face">${esc(p.name.split(' ').map(w=>w[0]).slice(0,2).join(''))}${p.img?`<img src="${esc(p.img)}" alt="${esc(p.name)}" loading="lazy" onerror="this.remove()">`:''}</span><b>${esc(p.name)}</b>${p.since?`<small>Since ${esc(p.since)}</small>`:''}${tab==='cm'&&p.party?`<span class="b-party">${esc(p.party)}</span>`:''}${isNew(p)?'<mark>New</mark>':''}</li>`).join('')||'<li>No match.</li>';
  };
  const redraw=()=>{if(box.isConnected){data=load();draw()}};
- box.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{tab=b.dataset.t;box.querySelectorAll('[data-t]').forEach(x=>x.classList.toggle('on',x===b));draw()});
+ box.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{show(b.dataset.t)});
+ const show=(t,find='')=>{tab=t;box.querySelectorAll('[data-t]').forEach(x=>x.classList.toggle('on',x.dataset.t===t));if(t==='who')whoView($('#b-who'),esc,find);else if(find)$('#b-find').value=find;draw()};
  const check=async()=>{
   status('Checking for changes…');
   try{await update();redraw();status(data.partial?'Some lists could not be read, so saved names are shown for those.':'')}
@@ -153,6 +159,8 @@ export function boosterView(app,esc){
  };
  $('#b-find').oninput=draw;$('#b-check').onclick=check;
  status();draw();
+ // Arriving from a news topic: open the tab holding that person and filter to the name
+ if(focus)show(['cm','gov'].find(t=>Object.values(data[t]).some(p=>p.name===focus))||'who',focus);
  if(data.seed||Date.now()-data.checked>DAY)check();
  else Promise.all([addPhotos(data.cm),addPhotos(data.gov)]).then(f=>{if(f.some(Boolean)){store(data);redraw()}});
 }
