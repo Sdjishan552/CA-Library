@@ -1,7 +1,9 @@
 // River atlas: India and West Bengal. Explore, tour, quiz and length comparison.
-import D from './rivers-data.js';
+import {openLayer,closeLayer} from './back.js';
+import D,{INFO} from './atlas-info.js';
 const K=Math.cos(22*Math.PI/180)*20,XY=([x,y],h=0)=>[(x-67)*K,(38-y)*20-h];
-const d=(l,h,z)=>'M'+l.map((p,i)=>XY(p,typeof h==='function'?h(p):h).map(n=>n.toFixed(1))).join('L')+(z?'Z':'');
+const PATHS=new WeakMap();
+const d=l=>{let t=PATHS.get(l);if(!t){t='M'+l.map(p=>XY(p).map(n=>n.toFixed(1))).join('L');PATHS.set(l,t)}return t};
 const HIGH={Ladakh:10,Sikkim:9,'Jammu & Kashmir':8,'Himachal Pradesh':8,Uttarakhand:8,'Arunachal Pradesh':7,Nagaland:4,Manipur:4,Mizoram:4,Meghalaya:4,Karnataka:2.5,'Madhya Pradesh':2.5,Chhattisgarh:2.5,Jharkhand:2.5,Telangana:2.5,Maharashtra:2.5,Darjeeling:9,Kalimpong:9,Purulia:3,Alipurduar:2.5};
 const FILL=['#f3dfb0','#cfe5c8','#f4cfc4','#d9d2ee','#c9e3e6','#efe3a9'];
 const COL={'Ganga system':'#1668d6','Indus system':'#7048e8','Brahmaputra':'#d6336c','East-flowing':'#0b8a8f','West-flowing':'#d9480f','North Bengal':'#7048e8','Western tributaries':'#d9480f','Independent':'#0b8a8f'};
@@ -14,7 +16,7 @@ const PT={NP:['National parks','#2b8a3e'],WLS:['Sanctuaries','#e8a200'],DAM:['Da
 const CSS=`.at{max-width:1300px;margin:0 auto;color:#202944}.at button{min-height:36px;padding:5px 12px;margin:0;box-shadow:none;background:#fff;color:#26346e;border:1px solid #dfe3f0;border-radius:10px;font-size:.85rem}.at button.on{background:#5b46c8;color:#fff}
 .at-top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 14px;border-radius:14px;background:linear-gradient(90deg,#eeeaff,#e3f7f3)}.at-top h1{margin:0 auto 0 0;font-size:1.4rem}
 .at-main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:10px;margin-top:10px}.at-map{position:relative;height:72vh;min-height:420px;overflow:hidden;border-radius:14px;background:linear-gradient(#cfe6f2,#a9d0e6);touch-action:none}
-.at-map svg{width:100%;height:100%;cursor:grab}.st:hover{filter:brightness(1.08)}.rv{cursor:pointer}.rv:hover{opacity:1}.rv:hover .ln{stroke-width:5px!important}.at-tip{position:absolute;pointer-events:none;max-width:240px;padding:7px 11px;border-radius:10px;background:#1d2350;color:#fff;font-size:.8rem;line-height:1.4}.at-tip[hidden]{display:none}.at-lay,.at-ctl,.at-rel,.at-tour,.at-tip{z-index:2}.at-ctl{position:absolute;right:10px;top:10px;display:grid;gap:6px}.at-lay{position:absolute;left:10px;top:10px;background:#fff;border-radius:10px;padding:7px 12px;font-size:.85rem}.at-lay label{display:flex;gap:8px;font-weight:500}.at-lay input{width:auto;min-height:0;margin:0}
+.at-map svg{width:100%;height:100%;cursor:grab}.st:hover{filter:brightness(1.08)}.rv{cursor:pointer}.rv:hover{opacity:1}.rv:hover .ln{stroke-width:5px!important}.at-tip{position:absolute;pointer-events:none;max-width:240px;padding:7px 11px;border-radius:10px;background:#1d2350;color:#fff;font-size:.8rem;line-height:1.4}.at-tip[hidden]{display:none}.at-lay,.at-ctl,.at-rel,.at-tour,.at-tip{z-index:2}.at-map svg.moving image,.at-map svg.moving text{display:none}@media(pointer:coarse){.at-lay summary{padding:6px 2px}.at-lay label{padding:9px 0;font-size:1rem}.at-lay input{width:22px;height:22px}.at-ctl button{min-width:44px;min-height:44px}}.at-ctl{position:absolute;right:10px;top:10px;display:grid;gap:6px}.at-lay{position:absolute;left:10px;top:10px;background:#fff;border-radius:10px;padding:7px 12px;font-size:.85rem}.at-lay label{display:flex;gap:8px;font-weight:500}.at-lay input{width:auto;min-height:0;margin:0}
 .at-rel{position:absolute;right:10px;bottom:10px;display:flex;gap:6px;background:#fff;border-radius:99px;padding:3px 10px;font-size:.75rem}.at-rel input{width:80px;min-height:0;margin:0;padding:0}
 .at-tour{position:absolute;left:10px;right:10px;bottom:48px;padding:10px 14px;border-radius:14px;background:#1d2350ee;color:#fff}.at-tour[hidden]{display:none}.at-tour input[type=range]{display:block;width:100%}.at-tour em{font-size:.8rem;font-style:normal}.at .at-tour{position:static;margin-top:8px;padding:8px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;background:#1d2350}.at .at-tour[hidden]{display:none}.at .at-tour span{float:none!important;margin-right:auto}.at .at-tour .at-prof{width:100%;order:1}.at .at-tour input[type=range]{flex:1;width:auto;min-width:120px;margin:0;order:2}.at .at-tour button{order:3;min-height:30px;padding:3px 10px}
 @media(min-width:800px){.at-main:has(.at-tour:not([hidden])) .at-map{height:calc(72vh - 110px);min-height:300px}}.at-prof svg.p{width:100%;height:28px;transform:none;cursor:default}.at-key{position:absolute;left:10px;bottom:10px;width:220px;padding:5px 9px;border-radius:9px;background:#fffd;font-size:.7rem;display:flex;flex-wrap:wrap;justify-content:space-between;z-index:2}.at-key i{width:100%;height:8px;border-radius:5px;background:linear-gradient(90deg,#9ac482,#e5de9b,#c69e66,#927464,#fafafa)}.at-tour{bottom:8px!important}.at-tour input{min-height:0;margin:8px 0;padding:0}
@@ -23,7 +25,11 @@ const CSS=`.at{max-width:1300px;margin:0 auto;color:#202944}.at button{min-heigh
 .at text{paint-order:stroke;stroke:#fff;stroke-linejoin:round;pointer-events:none;font-weight:600}
 @media(max-width:799px){.at-main{grid-template-columns:1fr}.at-map{height:52vh;min-height:320px}.at-side{height:auto;min-height:0;max-height:none}.at-tour{left:8px;right:8px}}`;
 
-export function riversView(app,key){
+export function riversView(app,key,focus){
+ // A river or place opened here closes on Back before the atlas itself does
+ let layered=false;
+ const detail=open=>{if(open&&!layered){layered=true;openLayer(()=>{layered=false;choose(null)})}else if(!open&&layered){layered=false;closeLayer()}};
+ const phone=globalThis.matchMedia?.('(pointer:coarse)').matches||globalThis.innerWidth<800;
  const wb=key==='wb',set=wb?D.wb:D.in_,land=wb?D.districts:D.states;
  const groups=[...new Set(set.r.map(r=>grp(r,wb)))];
  app.innerHTML=`<style>${CSS}</style><div class="at"><div class="at-top"><h1>River atlas</h1>
@@ -32,14 +38,14 @@ export function riversView(app,key){
  <div class="at-main"><div class="at-col"><div class="at-map"><svg role="img" aria-label="River map"></svg>
  <div class="at-tip" hidden></div><details class="at-lay"><summary>Layers</summary>${Object.entries(PT).map(([k,[n]])=>`<label><input type="checkbox" value="${k}">${n}</label>`).join('')}<label><input type="checkbox" value="names" checked>Names</label><label><input type="checkbox" value="terrain" checked>Terrain</label></details>
  <div class="at-ctl"><button data-c="in" aria-label="Zoom in">+</button><button data-c="out" aria-label="Zoom out">−</button><button data-c="3d" aria-label="3D view">3D</button><button data-c="rot" aria-label="Rotate">⟳</button><button data-c="home" aria-label="Reset view">⌂</button></div>
- <label class="at-rel">Relief<input type="range" min="0" max="3" step=".25" value="1.5"></label>
+ <label class="at-rel">Relief<input type="range" min="0" max="3" step=".25" value="${phone?0:1.5}"></label>
  <small style="position:absolute;right:10px;bottom:44px;font-size:.65rem;color:#555">West Bengal river lines © OpenStreetMap contributors</small>
  <div class="at-key">Height (m)<i></i><span>0</span><span>300</span><span>1,000</span><span>3,500</span><span>6,000+</span></div></div>
  <div class="at-tour" hidden><b></b> <span style="float:right;color:#ffd15e"></span><div class="at-prof"></div><em></em><input type="range" max="1000" aria-label="Position on river"><button data-c="play">Pause</button> <button data-c="speed">1×</button> <button data-c="end">End tour</button></div></div><aside class="at-side"></aside></div></div>`;
  const q=s=>app.querySelector(s),svg=q('svg'),side=q('.at-side'),tour=q('.at-tour');
  const all=Object.values(land).flat(2).map(p=>XY(p)),xs=all.map(p=>p[0]),ys=all.map(p=>p[1]),m=wb?10:25;
  const full=[Math.min(...xs)-m,Math.min(...ys)-m,Math.max(...xs)-Math.min(...xs)+2*m,Math.max(...ys)-Math.min(...ys)+2*m];
- let v=[...full],tab='explore',sel=null,group='',find='',tilt=true,spin=0,relief=1.5,on=new Set(['names','terrain']),target=0,score=0,tries=0,t=0,speed=1,playing=false,last=0;
+ let v=[...full],tab='explore',sel=null,group='',find='',tilt=true,spin=0,relief=phone?0:1.5,on=new Set(['names','terrain']),target=0,score=0,tries=0,t=0,speed=1,playing=false,last=0;
  const height=()=>0;
  const size=()=>v[2]/full[2]*full[3]/55;
  const label=(p,s,txt,c)=>`<text x="${p[0]}" y="${p[1]}" text-anchor="middle" font-size="${s}" stroke-width="${s/4}" fill="${c}">${txt}</text>`;
@@ -50,11 +56,11 @@ export function riversView(app,key){
  const view=()=>svg.setAttribute('viewBox',v.join(' '));
  // Illustrative hill shading: [longitude, latitude, radius in degrees]
  const HILLS=[[75,35,2.4],[77,34,2.4],[78,32.3,1.8],[79.5,30.6,1.4],[88.4,27.6,.9],[92.5,27.9,1.2],[94.5,28.4,1.5],[96.3,28,1.3],[94.3,25.6,1.2],[93,23.6,1.1],[91.3,25.5,.9],[73.8,19,.8],[74.3,16.5,.8],[75.5,13.6,1],[76.7,11.5,1],[77.2,9.8,.8],[79,14.5,.8],[83,18.6,1.2],[73.6,24.8,1],[78,22.4,1.4],[81.5,22.5,1.2],[85,23.3,1]];
- const shp=(g,fill,extra='')=>`<path d="${g.map(r=>d(r,0,1)).join('')}" fill="${fill}" ${extra} vector-effect="non-scaling-stroke"`;
+ const shp=(g,fill,extra='')=>`<path d="${g.map(r=>d(r)+'Z').join('')}" fill="${fill}" ${extra} vector-effect="non-scaling-stroke"`;
  function draw(){
   const s=size(),base=wb?Object.values(land).flat():D.outline;
   const taken=[],name=(p,sz,txt,c)=>{const w=txt.length*sz*.55;if(taken.some(([x,y,a,b])=>Math.abs(x-p[0])<(a+w)/2&&Math.abs(y-p[1])<(b+sz)/2))return'';taken.push([p[0],p[1],w,sz]);return label(p,sz,txt,c)};
-  let h=`<defs><radialGradient id="hill"><stop offset="0" stop-color="#6b4a2b" stop-opacity=".75"/><stop offset=".55" stop-color="#a8854f" stop-opacity=".4"/><stop offset="1" stop-color="#a8854f" stop-opacity="0"/></radialGradient><clipPath id="land"><path d="${base.map(r=>d(r,0,1)).join('')}"/></clipPath></defs>`;
+  let h=`<defs><radialGradient id="hill"><stop offset="0" stop-color="#6b4a2b" stop-opacity=".75"/><stop offset=".55" stop-color="#a8854f" stop-opacity=".4"/><stop offset="1" stop-color="#a8854f" stop-opacity="0"/></radialGradient><clipPath id="land"><path d="${base.map(r=>d(r)+'Z').join('')}"/></clipPath></defs>`;
   for(const [n,g] of Object.entries(D.world))h+=shp(g,'#e9e6dc','stroke="#bbb4a2" stroke-width=".8"')+`><title>${n}</title></path>`;
   if(wb)for(const g of Object.values(D.states))h+=shp(g,'#ded9ca','stroke="#aaa28c" stroke-width=".8"')+'/>';
   for(let k=Math.round(relief*4);k>0;k--)h+=shp(base,'#8c7355',`transform="translate(0 ${k*s*.09})"`)+'/>';
@@ -72,7 +78,8 @@ export function riversView(app,key){
    for(const [n,g] of Object.entries(land)){if(!g.length)continue;const r=g.reduce((a,b)=>b.length>a.length?b:a),c=[0,1].map(k=>(Math.min(...r.map(p=>p[k]))+Math.max(...r.map(p=>p[k])))/2);h+=name(XY(c),s,n,'#4a4436')}
    for(const [n,x,y] of [['PAKISTAN',69,29],['CHINA',85,33],['NEPAL',84,28.3],['BHUTAN',90.4,27.5],['BANGLADESH',89.8,23.8],['MYANMAR',95.5,21.5],['Arabian Sea',68,16],['Bay of Bengal',89,16]])h+=name(XY([x,y]),s,n,'#77725f');
   }
-  set.p.forEach((p,i)=>{if(!on.has(p[1]))return;const [x,y]=XY([p[2],p[3]]);h+=`<circle data-k="${i}" data-tip="${p[0]}|${PT[p[1]][0]}" cx="${x}" cy="${y}" r="${s*.4}" fill="${PT[p[1]][1]}" stroke="#fff" stroke-width="${s/10}" style="cursor:pointer"/>`});
+  const px=Math.max(v[2]/(svg.clientWidth||800),v[3]/(svg.clientHeight||500)),dot=px*(phone?10:8);
+  set.p.forEach((p,i)=>{if(!on.has(p[1]))return;const [x,y]=XY([p[2],p[3]]);h+=`<circle data-k="${i}" data-tip="${p[0]}|${PT[p[1]][0]}" cx="${x}" cy="${y}" r="${dot}" fill="${PT[p[1]][1]}" stroke="#fff" stroke-width="${px*2.5}" style="cursor:pointer"/>`});
   if(sel!==null&&tab!=='quiz'){const m=set.r[sel].main[0][1];[[m[0],'#1c9a5b'],[m[m.length-1],'#d6293e']].forEach(([p,c])=>{const [x,y]=XY(p);h+=`<circle cx="${x}" cy="${y}" r="${s*.5}" fill="${c}" stroke="#fff" stroke-width="${s/6}"/>`})}
   if(tab==='quiz'&&reveal!==null)h+=`<path d="${set.r[reveal].main[0][1].length?d(set.r[reveal].main[0][1],0):''}" fill="none" stroke="#ffb500" stroke-width="7" opacity=".85" vector-effect="non-scaling-stroke" style="pointer-events:none"/>`;
   svg.innerHTML=`<g id="w" transform="${matrix()}">`+h+'<g class="boat" style="pointer-events:none"></g></g>';view();
@@ -90,8 +97,10 @@ export function riversView(app,key){
   side.querySelector('input').oninput=e=>{find=e.target.value;list()};list();
  }
  const end=()=>{playing=false;tour.hidden=true;q('.at-key').hidden=false;v=back?[...back]:v;draw()};
- const choose=(i,move)=>{sel=i;playing=false;tour.hidden=true;q('.at-key').hidden=false;draw();panel();if(move&&i!==null)fit(i)};
- const park=i=>{const p=set.p[i];on.add(p[1]);q(`.at-lay input[value=${p[1]}]`).checked=true;const [x,y]=turned(XY([p[2],p[3]]));v=[x-full[2]/8,y-full[3]/8,full[2]/4,full[3]/4];sel=null;draw();side.innerHTML=`<button data-r="">← All rivers</button><h2>${p[0]}</h2><p>${PT[p[1]][0]}: ${p[4]}</p>`};
+ const choose=(i,move,direct)=>{if(!direct)detail(i!==null);sel=i;playing=false;tour.hidden=true;q('.at-key').hidden=false;draw();panel();if(move&&i!==null)fit(i)};
+ const park=(i,move,direct)=>{if(!direct)detail(true);const p=set.p[i];on.add(p[1]);q(`.at-lay input[value=${p[1]}]`).checked=true;sel=null;
+  if(move){const [x,y]=turned(XY([p[2],p[3]]));v=[x-full[2]/8,y-full[3]/8,full[2]/4,full[3]/4]}
+  draw();side.innerHTML=`<button data-r="">← All rivers</button><h2>${p[0]}</h2><p><b>${PT[p[1]][0]}</b></p><ul>${[p[4],...(INFO[p[0]]||[])].map(f=>`<li>${f}</li>`).join('')}</ul>`};
  let route=[],len=[],ele=[],prof,tz=1;
  const place=()=>{
   const want=t*len[len.length-1];let i=Math.max(1,len.findIndex(n=>n>=want));
@@ -123,25 +132,27 @@ export function riversView(app,key){
  const act={in:()=>zoom(.7),out:()=>zoom(1.4),'3d':()=>{tilt=!tilt;lean()},rot:()=>{spin=(spin+30)%360;lean()},home:()=>{spin=0;tilt=true;end();v=[...full];draw()},sail,end,speed:e=>{speed=speed===2?.5:speed*2;e.textContent=speed+'×'},play:()=>{if(playing){playing=false;q('[data-c=play]').textContent='Play'}else{if(t>=1)t=0;play()}}};
  q('.at').onclick=e=>{
   const b=e.target.closest('button');if(!b)return;const k=b.dataset;
-  if(k.m)riversView(app,k.m);else if(k.tab){tab=k.tab;if(tab==='quiz'){score=tries=0;ask()}choose(null)}
-  else if(k.c)act[k.c](b);else if(k.r!==undefined){tab='explore';choose(k.r===''?null:+k.r,b.classList.contains('at-row'))}else if(k.g!==undefined){group=k.g;draw();panel()}else if(k.park)park(+k.park);else if(k.way){const j=+k.way;panel();start(j)}
+  if(k.m){detail(false);riversView(app,k.m)}else if(k.tab){tab=k.tab;if(tab==='quiz'){score=tries=0;ask()}choose(null)}
+  else if(k.c)act[k.c](b);else if(k.r!==undefined){tab='explore';choose(k.r===''?null:+k.r,b.classList.contains('at-row'))}else if(k.g!==undefined){group=k.g;draw();panel()}else if(k.park)park(+k.park,true);else if(k.way){const j=+k.way;panel();start(j)}
  };
  q('.at-lay').onchange=e=>{e.target.checked?on.add(e.target.value):on.delete(e.target.value);draw()};
  q('.at-rel input').oninput=e=>{relief=+e.target.value;draw();if(!tour.hidden)place()};
  tour.querySelector('input').oninput=e=>{t=e.target.value/1000;playing=false;q('[data-c=play]').textContent='Play';place()};
- const F=new Map();let moved=0,gap=0;
+ const F=new Map();let moved=0,gap=0,start0=[0,0],still,frame=0;
+ const moving=()=>{if(!phone)return;svg.classList.add('moving');clearTimeout(still);still=setTimeout(()=>svg.classList.remove('moving'),180)};
  const point=e=>{const m=svg.getScreenCTM().inverse(),p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m);return [p.x,p.y]};
- svg.onpointerdown=e=>{if(!F.size)moved=0;cancelAnimationFrame(fly);F.set(e.pointerId,[e.clientX,e.clientY])};
+ svg.onpointerdown=e=>{if(!F.size){moved=0;start0=[e.clientX,e.clientY]}cancelAnimationFrame(fly);F.set(e.pointerId,[e.clientX,e.clientY])};
  svg.onpointermove=e=>{const o=F.get(e.pointerId);if(!o)return;if(e.pointerType==='mouse'&&!e.buttons)return F.clear();
-  const dx=e.clientX-o[0],dy=e.clientY-o[1];moved+=Math.abs(dx)+Math.abs(dy);if(moved<7)return;F.set(e.pointerId,[e.clientX,e.clientY]);
+  const dx=e.clientX-o[0],dy=e.clientY-o[1];moved=Math.max(moved,Math.hypot(e.clientX-start0[0],e.clientY-start0[1]),F.size>1?99:0);if(moved<12)return;moving();F.set(e.pointerId,[e.clientX,e.clientY]);
   if(F.size===2){const [a,b]=[...F.values()],g=Math.hypot(a[0]-b[0],a[1]-b[1]);if(gap&&g)zoom(gap/g);gap=g;return}
-  const k=Math.max(v[2]/svg.clientWidth,v[3]/svg.clientHeight);v[0]-=dx*k;v[1]-=dy*k;clamp();view()};
+  const k=Math.max(v[2]/svg.clientWidth,v[3]/svg.clientHeight);v[0]-=dx*k;v[1]-=dy*k;clamp();frame||=requestAnimationFrame(()=>{frame=0;view()})};
  svg.onpointerup=svg.onpointercancel=svg.onpointerleave=e=>{F.delete(e.pointerId);gap=0};
  svg.ondblclick=e=>zoom(.6,point(e));
  svg.onwheel=e=>{e.preventDefault();zoom(Math.exp(Math.max(-60,Math.min(60,e.deltaY))*.003),point(e))};
  svg.onclick=e=>{
-  if(moved>=7)return;const r=e.target.closest('[data-i]'),p=e.target.closest('[data-k]');
-  if(p)return park(+p.dataset.k);if(!r)return;const i=+r.dataset.i;
+  if(moved>=12)return;const r=e.target.closest('[data-i]');let p=null,best=phone?28:16;
+  svg.querySelectorAll('circle[data-k]').forEach(c=>{const b=c.getBoundingClientRect(),far=Math.hypot(e.clientX-b.x-b.width/2,e.clientY-b.y-b.height/2);if(far<best){best=far;p=c}});
+  if(p){park(+p.dataset.k);if(innerWidth<800)side.scrollIntoView({behavior:'smooth'});return}if(!r)return;const i=+r.dataset.i;
   if(tab!=='quiz'){tab='explore';return choose(i)}
   const ok=i===target,was=set.r[i].n;reveal=ok?null:target;const right=set.r[target].n;tries++;if(ok)score++;ask();draw();panel();side.querySelector('.at-note').textContent=`${ok?'Correct.':'That was '+was+'. '+right+' is now glowing.'} Score ${score} of ${tries}`;
  };
@@ -149,4 +160,5 @@ export function riversView(app,key){
  map.onpointermove=e=>{const text=e.pointerType==='mouse'&&!e.buttons&&e.target.closest('svg [data-tip]')?.dataset.tip;tip.hidden=!text;if(!text)return;const [a,b]=text.split('|'),box=map.getBoundingClientRect();tip.innerHTML=`<b>${a}</b>${b?'<br>'+b:''}`;tip.style.left=Math.min(e.clientX-box.left+14,box.width-250)+'px';tip.style.top=e.clientY-box.top+14+'px'};
  map.onpointerleave=()=>tip.hidden=true;
  lean();draw();panel();
+ if(focus){focus.t==='r'?choose(focus.i,true,true):park(focus.i,true,true)}
 }
