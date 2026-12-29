@@ -13,7 +13,8 @@ export function homeView(app,days,{esc,read,go,sync}){
  // Keep this panel focused on the current day; older editions remain available
  // from the calendar and the daily book reader.
  const todaysEdition=days.find(d=>d.date===today);
- const row=(t,label)=>`<button class="line" data-open="${t.d.date}" data-topic="${t.i+1}"><span>${label}</span>${esc(t.x.title)}</button>`;
+ const bare=x=>![...(x.points||[]),...(x.extraPoints||[])].some(p=>String(p).trim());
+ const row=(t,label)=>`<button class="line${bare(t.x)?' bare':''}" data-open="${t.d.date}" data-topic="${t.i+1}"><span>${label}</span>${esc(t.x.title)}${bare(t.x)?' <em class="bare-tag">Headline only</em>':''}</button>`;
  app.innerHTML=`<div class="dash">
  <header class="d-head"><div><h1>Good ${hour<12?'morning':hour<17?'afternoon':'evening'}</h1><p>${now.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</p></div>
   <div class="d-actions">${latest?'<button class="primary" id="h-latest">Read latest edition</button>':''}<button data-go="add">Add PDF</button><button id="h-sync">Sync</button></div></header>
