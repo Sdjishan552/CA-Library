@@ -108,19 +108,45 @@ FIFA President|Gianni Infantino|`};
 export const ALL=Object.entries(DATA).flatMap(([cat,text])=>text.split('\n').map(l=>{const [post,name,note]=l.split('|');return {cat,post:post.replace('*',''),checked:post[0]==='*',name,note}}));
 const photos=new Map();
 // Photos come from Wikipedia. The description check avoids showing an unrelated page's picture.
+const PERSON=/politic|president|minister|officer|official|judge|jurist|justice|lawyer|advocate|economist|diplomat|civil serv|bureaucrat|scientist|engineer|banker|business|general|admiral|marshal|air force|army|navy|administrator|executive|swimmer|chancellor|leader|governor|secretary|chair|director|cricket|football|sport/i;
+// Words in a post that are too common to tell one namesake from another.
+const COMMON=/^(president|minister|chief|chairman|chairperson|general|director|secretary|deputy|vice|leader|union|national|india|indian|world|bank|governor|affairs|development|and|the|for|of)$/i;
+const LONG={UPSC:'Public Service Commission',RBI:'Reserve Bank',SEBI:'Securities and Exchange Board',ISRO:'Space Research',DRDO:'Defence Research',NHRC:'Human Rights Commission',NCW:'Commission for Women',SBI:'State Bank of India',LIC:'Life Insurance',NPCI:'Payments Corporation',IRDAI:'Insurance Regulatory',PFRDA:'Pension Fund',NABARD:'Agriculture and Rural',SIDBI:'Small Industries',ICC:'Cricket Council',BCCI:'Cricket',IOC:'Olympic',FIFA:'FIFA',IMF:'Monetary Fund',WTO:'Trade Organization',WHO:'Health Organization',CEO:'chief executive'};
+const api=async params=>(await fetch('https://en.wikipedia.org/w/api.php?'+new URLSearchParams({action:'query',format:'json',formatversion:'2',origin:'*',redirects:'1',prop:'pageimages|description',piprop:'thumbnail',pithumbsize:'250',pilimit:'50',...params}),{signal:AbortSignal.timeout(15000)})).json();
+// Second try, for names that are shared or spelled differently on Wikipedia: search by name and post,
+// and accept a page only if its title has the name and its introduction mentions the post.
+async function searchPhoto({name,post}){
+ const parts=name.toLowerCase().split(/[\s.]+/).filter(w=>w.length>2);
+ const posts=post.replace(/\(.*?\)/g,'').split(/[^A-Za-z]+/).filter(w=>w.length>2&&!COMMON.test(w));
+ const keys=[...posts,...posts.map(w=>LONG[w]).filter(Boolean)];
+ // A post made only of common words (Prime Minister, President) is matched as a whole.
+ if(!keys.length)keys.push(post);
+ const {query}=await api({generator:'search',gsrsearch:`${name} ${post}`,gsrlimit:'6',prop:'pageimages|description|extracts',exintro:'1',explaintext:'1',exlimit:'max'});
+ const page=(query?.pages||[]).sort((a,b)=>a.index-b.index).find(p=>{
+  const title=p.title.toLowerCase(),intro=p.extract||'';
+  return p.thumbnail&&parts.length&&parts.every(w=>title.includes(w))&&PERSON.test(p.description||'')&&keys.some(k=>new RegExp(`\\b${k}\\b`,'i').test(intro));
+ });
+ return page?.thumbnail.source||'';
+}
 async function addPhotos(list,done){
- const need=list.map(p=>p.name).filter(n=>!photos.has(n));
+ const need=list.filter(p=>!photos.has(p.name));
  for(let i=0;i<need.length;i+=40){
-  const part=need.slice(i,i+40);
+  const part=need.slice(i,i+40).map(p=>p.name);
   try{
-   const q=new URLSearchParams({action:'query',titles:part.join('|'),redirects:'1',prop:'pageimages|description',piprop:'thumbnail',pithumbsize:'160',pilimit:'50',format:'json',formatversion:'2',origin:'*'});
-   const {query}=await (await fetch('https://en.wikipedia.org/w/api.php?'+q)).json();
+   const {query}=await api({titles:part.join('|')});
    const step=(list,t)=>list?.find(r=>r.from===t)?.to||t;
-   for(const n of part){const page=query.pages.find(x=>x.title===step(query.redirects,step(query.normalized,n)));photos.set(n,/politic|president|minister|officer|judge|jurist|lawyer|economist|diplomat|civil serv|scientist|banker|business|general|admiral|administrator|executive|swimmer|chancellor/i.test(page?.description||'')&&page.thumbnail?.source||'')}
+   for(const n of part){const page=query.pages.find(x=>x.title===step(query.redirects,step(query.normalized,n)));if(PERSON.test(page?.description||'')&&page.thumbnail)photos.set(n,page.thumbnail.source)}
    done();
-  }catch(e){console.info(e);return}
+  }catch(e){console.info(e)}
+ }
+ // A few at a time, so Wikipedia is not flooded. A failed request is tried again on the next visit.
+ const missing=need.filter(p=>!photos.has(p.name));
+ for(let i=0;i<missing.length;i+=4){
+  await Promise.all(missing.slice(i,i+4).map(async p=>{try{photos.set(p.name,await searchPhoto(p))}catch(e){console.info(e)}}));
+  done();
  }
 }
+const initials=n=>n.split(' ').map(w=>w[0]).slice(0,2).join('');
 export function whoView(app,esc,start=''){
  let cat='',find=start,quiz=false;
  app.innerHTML=`<style>.who-bar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.who-bar button{width:auto;margin:0;min-height:38px;padding:6px 12px;background:#fff;color:#26346e;border:1px solid #dfe3f0}.who-bar button.on{background:#5b46c8;color:#fff}
@@ -135,7 +161,7 @@ export function whoView(app,esc,start=''){
   bar.querySelectorAll('[data-c]').forEach(b=>b.classList.toggle('on',b.dataset.c===cat));
   bar.querySelector('[data-quiz]').classList.toggle('on',quiz);list.classList.toggle('quiz',quiz);
   const f=find.toLowerCase();
-  list.innerHTML=ALL.filter(p=>(!cat||p.cat===cat)&&`${p.post} ${p.name}`.toLowerCase().includes(f)).map(p=>`<li><span class="who-face">${photos.get(p.name)?`<img src="${esc(photos.get(p.name))}" alt="" loading="lazy">`:esc(p.name.split(' ').map(w=>w[0]).slice(0,2).join(''))}</span><span><small>${esc(p.post)}${p.checked?' ✓':''}</small><b>${esc(p.name)}</b>${p.note?`<small>${esc(p.note)}</small>`:''}<a href="https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(p.name)}" target="_blank" rel="noopener">Check on Wikipedia</a></span></li>`).join('')||'<li>No match.</li>';
+  list.innerHTML=ALL.filter(p=>(!cat||p.cat===cat)&&`${p.post} ${p.name}`.toLowerCase().includes(f)).map(p=>`<li><span class="who-face">${photos.get(p.name)?`<img src="${esc(photos.get(p.name))}" alt="" loading="lazy" onerror="this.replaceWith(this.dataset.i)" data-i="${esc(initials(p.name))}">`:esc(initials(p.name))}</span><span><small>${esc(p.post)}${p.checked?' ✓':''}</small><b>${esc(p.name)}</b>${p.note?`<small>${esc(p.note)}</small>`:''}<a href="https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(p.name)}" target="_blank" rel="noopener">Check on Wikipedia</a></span></li>`).join('')||'<li>No match.</li>';
  };
  app.querySelector('#who-find').oninput=e=>{find=e.target.value;draw()};
  bar.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.c!==undefined)cat=b.dataset.c;else quiz=!quiz;draw()};
