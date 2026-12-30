@@ -1,5 +1,6 @@
 // Add Current Affairs: title and content, each typed or read from a cropped image, in either order.
 import {allDrafts,putDraft,removeDraft} from './drafts.js';
+import {openLayer,closeLayer} from './back.js';
 
 const OCR_URL='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
 const PARTS=[
@@ -33,6 +34,33 @@ const toPoints=lines=>lines.reduce((out,l)=>{
  else out.push(l.replace(/^[•●▪◦‣»*-]\s*/,''));
  return out;
 },[]).join('\n');
+
+// Phones (upright or sideways): the page scrolls normally and the whole screenshot is shown before cropping.
+const PHONE='(max-width:799px), (pointer:coarse) and (max-height:600px)';
+document.head.insertAdjacentHTML('beforeend',`<style>
+@media ${PHONE}{
+ html,body.ca-mode{height:auto!important;max-height:none!important;overflow-y:auto!important}
+ body.ca-mode :is(#app,#pre,.ca-book,.ca-pages,form.ca,.ca-grid,.ca-part,.ca-crop){height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important}
+ body.ca-mode #app{padding-bottom:calc(110px + env(safe-area-inset-bottom))!important}
+ body.ca-mode .ca-grid{display:flex!important;flex-direction:column}
+ body.topic-editing .page.editing{overflow-y:auto!important}
+ .ca-stage{flex:none!important;min-height:0!important;max-height:none!important}
+ .ca-stage canvas{max-width:none!important;max-height:none!important;touch-action:none}
+}
+</style>`);
+
+// Asks what to do with typed text when a screenshot has been read. Resolves 'both', 'replace' or ''.
+const askText=name=>new Promise(done=>{
+ const box=document.createElement('dialog');box.style.cssText='max-width:min(420px,92vw);border:0;border-radius:16px;padding:22px';
+ box.innerHTML=`<h2>The ${name} box already has text</h2><p>What should happen to the text read from your screenshot?</p><div style="display:flex;flex-direction:column;gap:8px"><button type="button" class="primary" value="both">Keep my text and add screenshot text below</button><button type="button" value="replace">Remove my text, keep only screenshot text</button><button type="button" value="">Cancel (keep only my text)</button></div>`;
+ if(name==='title')box.querySelector('[value=both]').textContent='Keep my text and add screenshot text after it';
+ document.body.append(box);
+ const end=(v,fromBack)=>{if(!fromBack)closeLayer();box.close();box.remove();done(v)};
+ openLayer(()=>end('',true));
+ box.onclick=e=>{const b=e.target.closest('button');if(b)end(b.value)};
+ box.oncancel=e=>{e.preventDefault();end('')};
+ box.showModal();
+});
 
 // The Title and Content sections, each with its text box, image drop zone and crop tool.
 const sections=()=>`<div class="ca-grid">${PARTS.map(p=>`<section class="ca-part" data-part="${p.key}" tabindex="-1" aria-label="${p.name}">
@@ -300,7 +328,17 @@ function setup(part,{busy,toast,keep,changed,append}){
  // Fit the picture to the space available; small screenshots are enlarged up to 3 times.
  const fitImage=()=>{
   if(!image||!stage.clientWidth)return;
-  const k=Math.min((stage.clientWidth-8)/canvas.width,(stage.clientHeight-8)/canvas.height,3);
+  let k;
+  if(matchMedia(PHONE).matches){
+   // Fit to the width, then make the area as tall as the picture, so nothing is cut off.
+   const s=getComputedStyle(stage),padX=parseFloat(s.paddingLeft)+parseFloat(s.paddingRight),padY=parseFloat(s.paddingTop)+parseFloat(s.paddingBottom);
+   k=Math.min((stage.clientWidth-padX-8)/canvas.width,Math.max(240,innerHeight*.75)/canvas.height,3);
+   const border=stage.offsetHeight-stage.clientHeight;
+   stage.style.height=Math.ceil(canvas.height*k+padY+8+(s.boxSizing==='border-box'?border:-padY))+'px';
+  }else{
+   stage.style.height='';
+   k=Math.min((stage.clientWidth-8)/canvas.width,(stage.clientHeight-8)/canvas.height,3);
+  }
   canvas.style.width=Math.floor(canvas.width*k)+'px';canvas.style.height=Math.floor(canvas.height*k)+'px';
   draw();
  };
@@ -417,18 +455,26 @@ function setup(part,{busy,toast,keep,changed,append}){
    if(!lines.length)throw Error('No text found. Try a clearer or larger crop.');
    let text=key==='title'?lines.join(' '):toPoints(lines);
    const max=field.maxLength>0?field.maxLength:Infinity;
-   let cut;
-   if(append){
-    const before=!fresh&&lastRead&&field.value.endsWith(lastRead)?field.value.slice(0,-lastRead.length):field.value;
-    const base=before&&!before.endsWith('\n')?before+'\n':before,added=text.slice(0,Math.max(0,max-base.length));
-    cut=added.length<text.length;field.value=base+added;lastRead=added;fresh=false;changed();
-    field.scrollTop=field.scrollHeight;
-   }else{
-    cut=text.length>max;text=text.slice(0,max);
-    const typed=field.value.trim();
-    if(typed&&field.value!==lastRead&&!confirm(`Replace the text already in the ${key} box?`)){status.textContent='Your text was kept.';return}
-    field.value=text;lastRead=field.value;changed();
+   const gap=key==='title'?' ':'\n';
+   // Adjusting the same crop again only swaps the last reading; typed text stays as it is.
+   const adjusting=!fresh&&lastRead&&field.value.endsWith(lastRead);
+   let before=adjusting?field.value.slice(0,-lastRead.length):'';
+   const typed=field.value.trim();
+   // Ask whenever the box holds something other than the untouched last reading.
+   if(!adjusting&&typed){
+    if(field.value!==lastRead){
+     status.textContent='Text read. Choose what to do with it.';
+     const way=await askText(key);
+     if(mine!==version)return;
+     if(!way){status.textContent='Your text was kept.';return}
+     if(way==='both')before=field.value;
+    }else if(append)before=field.value;
    }
+   before=before.trimEnd();
+   const base=before?before+gap:'',added=text.slice(0,Math.max(0,max-base.length)),cut=added.length<text.length;
+   if(!added){status.textContent='The box is full, so nothing was added.';return}
+   field.value=base+added;lastRead=added;fresh=false;changed();
+   field.scrollTop=field.scrollHeight;
    status.textContent=cut?'Text added but shortened to fit. Please check it.':'Text added. Check and edit it above.';
   }catch(error){
    console.error(error);
