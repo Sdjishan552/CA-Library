@@ -1,0 +1,344 @@
+// My Notebook: a book of your own chapters, with formatting, one picture each and automatic tags.
+import D from './atlas-info.js';
+import {ALL} from './whoswho.js';
+import {load} from './booster.js';
+import {openLayer,closeLayer} from './back.js';
+import {curl} from './page-turn.js';
+
+// ---- Tagging: rivers, parks, dams, people and the bodies they head ----
+const ALIAS={Ganga:['Ganges'],Kaveri:['Cauvery'],Satluj:['Sutlej'],'Bhagirathi-Hooghly':['Hooghly'],Tapi:['Tapti']};
+// Names that are also everyday words need "river", "park" and so on beside them
+const RISKY=/^(Son|Ken|Ravi|Ajay|Mahi|Banas|Bhima|Krishna|Desert|Manas|Panna|Indravati|Mahananda|Rajaji|Sanjay Gandhi|Nanda Devi|Satpura)$/;
+const COMMON=/^(Singh|Kumar|Yadav|Shah|Sharma|Gupta|Ram|Das|Patel|Reddy|Roy|Khan|Jain|Ali|Joshi|Mishra)$/;
+const TITLE='PM|CM|President|Prime Minister|Chief Minister|Minister|Governor|Chairman|Chairperson|Justice|General|Admiral|Speaker|Secretary-General';
+const NOT_BODY=new Set('CEO CMD CFO COO CTO MD DG ADG IAS IPS IFS IRS PM CM VP MP UT II III IV'.split(' '));
+const LONG={'Election Commission':['Election Commission of India','Election Commission','ECI','EC'],'NITI Aayog':['NITI Aayog']};
+const safe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const whole=s=>`(?<![\\w])(?:${s})(?![\\w])`;
+
+function terms(){
+ const list=[],add=(src,tag,flags='gi')=>list.push({rx:new RegExp(src,flags),tag});
+ for(const m of ['in','wb']){
+  const set=m==='wb'?D.wb:D.in_;
+  set.r.forEach((r,i)=>{
+   const n=r.n.replace(/ \(.*\)/,''),tag={key:'r:'+n,label:'🌊 '+n+' river',go:`${m},r,${i}`};
+   for(const x of [n,...(ALIAS[n]||[])])add(RISKY.test(x)?`${whole(safe(x))}(?=\\s+river)|(?<=\\briver\\s)${whole(safe(x))}`:whole(safe(x)),tag);
+  });
+  set.p.forEach((p,i)=>{
+   if(p[1]==='CONF')return;
+   const n=p[0],tag={key:'p:'+n,label:'📍 '+n,go:`${m},p,${i}`};
+   add(RISKY.test(n)?`${whole(safe(n))}(?=\\s+(?:National|Sanctuary|Tiger|Park))`:whole(safe(n)),tag);
+  });
+ }
+ const saved=load(),people=[...ALL.map(p=>({name:p.name,post:p.post})),
+  ...[['cm','Chief Minister'],['gov','Governor']].flatMap(([t,role])=>Object.entries(saved[t]).map(([st,p])=>({name:p.name,post:`${role}, ${st}`})))];
+ const bodies=new Map();
+ for(const {name,post} of people){
+  const tag={key:'w:'+name,label:`👤 ${name}, ${post}`,go:`who,${name}`};
+  const plain=name.replace(/\b[A-Z]\.\s*/g,'').trim(),last=plain.split(' ').pop();
+  for(const f of new Set([name,...(plain.includes(' ')?[plain]:[])]))add(whole(safe(f)),tag);
+  if(!COMMON.test(last))add(`(?<=\\b(?:${TITLE})\\s)${whole(safe(last))}`,tag);
+  const found=[...String(post).matchAll(/\b[A-Z]{2,}[a-z]?[A-Z]*\b/g)].map(x=>x[0]).filter(x=>!NOT_BODY.has(x));
+  for(const long of Object.keys(LONG))if(String(post).includes(long))found.push(long);
+  for(const b of found)if(!bodies.has(b))bodies.set(b,{name,post});
+ }
+ // Writing "IRDAI" or "DRDO" tags the person in your lists who heads it
+ for(const [body,p] of bodies){
+  const tag={key:'b:'+body,label:`🏛 ${body}: ${p.name}`,go:`who,${p.name}`};
+  for(const x of LONG[body]||[body])add(whole(safe(x)),tag,'g');
+ }
+ return list;
+}
+// Non-overlapping matches in a piece of text, the longest one winning
+function matches(text,list){
+ const hits=[];
+ for(const {rx,tag} of list){rx.lastIndex=0;for(const m of text.matchAll(rx))hits.push({at:m.index,end:m.index+m[0].length,tag})}
+ hits.sort((a,b)=>a.at-b.at||b.end-a.end);
+ let free=0;return hits.filter(h=>h.at>=free&&(free=h.end));
+}
+const unique=hits=>[...new Map(hits.map(h=>[h.tag.key,h.tag])).values()];
+// Underlines every tagged word on the page and returns the tags found
+function tagPage(root,list){
+ const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),nodes=[],all=[];
+ while(walker.nextNode())nodes.push(walker.currentNode);
+ for(const node of nodes){
+  const hits=matches(node.data,list);if(!hits.length)continue;
+  all.push(...hits);
+  const out=document.createDocumentFragment();let from=0;
+  for(const h of hits){
+   const b=document.createElement('button');b.type='button';b.className='nb-tag';b.dataset.tag=h.tag.go;b.title=h.tag.label;b.textContent=node.data.slice(h.at,h.end);
+   out.append(node.data.slice(from,h.at),b);from=h.end;
+  }
+  out.append(node.data.slice(from));node.replaceWith(out);
+ }
+ return unique(all);
+}
+
+// ---- Only safe formatting is ever kept ----
+const TAGS=new Set('B STRONG I EM U S STRIKE SPAN FONT DIV P BR H2 H3 UL OL LI BLOCKQUOTE HR TABLE TBODY THEAD TR TD TH SUB SUP MARK'.split(' '));
+const STYLES=['color','background-color','font-size','font-weight','font-style','text-decoration','text-align','margin-left'];
+function clean(html,keepStyle=true){
+ const doc=new DOMParser().parseFromString(String(html||''),'text/html');
+ doc.querySelectorAll('script,style,iframe,object,embed,noscript,template,svg,math,link,meta,title').forEach(x=>x.remove());
+ const walk=node=>{for(const el of [...node.children]){
+  walk(el);
+  if(!TAGS.has(el.tagName)){el.replaceWith(...el.childNodes);continue}
+  const css=keepStyle?STYLES.map(p=>[p,el.style.getPropertyValue(p)]).filter(([,v])=>v&&!/url\(/i.test(v)):[];
+  const color=keepStyle&&el.getAttribute('color'),size=keepStyle&&el.getAttribute('size');
+  for(const a of [...el.attributes])if(!['colspan','rowspan'].includes(a.name))el.removeAttribute(a.name);
+  css.forEach(([p,v])=>el.style.setProperty(p,v));
+  if(color)el.setAttribute('color',color);if(size)el.setAttribute('size',size);
+ }};
+ walk(doc.body);return doc.body.innerHTML;
+}
+const textOf=html=>{const d=new DOMParser().parseFromString(String(html||'').replace(/<\/(div|p|h2|h3|li|td|th|blockquote)>|<br>/gi,'$& '),'text/html');return d.body.textContent.replace(/\s+/g,' ').trim()};
+
+const dateOf=t=>new Date(t).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
+const written=c=>`Written ${dateOf(c.created)}${c.updated&&dateOf(c.updated)!==dateOf(c.created)?` · edited ${dateOf(c.updated)}`:''}`;
+
+// Shrinks a picture so the chapter stays within the database's size limit
+async function shrink(file){
+ const url=URL.createObjectURL(file),img=new Image();
+ try{
+  await new Promise((ok,no)=>{img.onload=ok;img.onerror=()=>no(Error('This image could not be opened.'));img.src=url});
+  for(const [side,q] of [[1400,.85],[1200,.75],[900,.7],[700,.6]]){
+   const k=Math.min(1,side/img.naturalWidth,side/img.naturalHeight),c=document.createElement('canvas');
+   c.width=Math.max(1,Math.round(img.naturalWidth*k));c.height=Math.max(1,Math.round(img.naturalHeight*k));
+   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+   const data=c.toDataURL('image/jpeg',q);
+   if(data.length<450000)return data;
+  }
+  throw Error('This picture is too large. Choose a smaller one.');
+ }finally{URL.revokeObjectURL(url)}
+}
+
+const CSS=`.nb{max-width:1100px;margin:0 auto}.nb button{font-family:inherit}
+.nb .d-head{margin:0 0 12px}.nb-search{width:100%;margin-bottom:12px}
+.nb-index{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.nb-box{display:flex;flex-direction:column;align-items:stretch;gap:8px;text-align:left;min-height:190px;padding:14px;border:1px solid var(--line);border-top:5px solid var(--c,#6a55d9);border-radius:14px;background:#fff;box-shadow:0 2px 10px rgba(45,39,102,.06);overflow:hidden}
+.nb-box:hover{box-shadow:0 8px 22px rgba(45,39,102,.14)}
+.nb-index>:nth-child(5n+2){--c:#1f5fd0}.nb-index>:nth-child(5n+3){--c:#0c7a4f}.nb-index>:nth-child(5n+4){--c:#d18a12}.nb-index>:nth-child(5n+5){--c:#bd2f52}
+.nb-box small{color:var(--c,#6a55d9);font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.nb-box strong{font-size:1.08rem;line-height:1.35;color:var(--ink);overflow-wrap:anywhere}
+.nb-box img{width:100%;height:150px;object-fit:contain;border-radius:9px;background:#f6f5fc}
+.nb-date{font-size:.76rem;font-weight:600;color:var(--mute)}
+.nb-box p{margin:0;font-weight:400;font-size:.85rem;line-height:1.5;color:var(--mute);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.nb-chips{display:flex;flex-wrap:wrap;gap:6px}.nb-box .nb-chips{margin-top:auto}
+.nb-chips span{padding:0 8px;border-radius:99px;background:var(--tint);color:#3d3190;font-size:.72rem;font-weight:600;line-height:1.8}
+.nb-new{align-items:center;justify-content:center;border:2px dashed #c5bbf3;background:#faf9ff;color:#5540c4;font-size:1rem}
+.nb-new b{font-size:2.2rem;line-height:1}
+.nb-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}.nb-bar button{padding:6px 13px;font-size:.88rem}.nb-bar .nb-gap{margin-left:auto}
+.nb .page{padding:26px clamp(16px,5vw,56px);min-height:60vh;background:#fff}.nb .page.turning{z-index:3;box-shadow:18px 6px 38px rgba(45,39,102,.28)}.nb .page{transform-origin:left center;backface-visibility:hidden}
+.nb .book{margin:0 0 10px}
+.nb-body{font-size:1.06rem;line-height:1.8;color:#2b3045;overflow-wrap:anywhere;min-width:0}
+.nb-body h2{font-size:1.35rem;margin:18px 0 6px}.nb-body h3{font-size:1.12rem;margin:14px 0 4px;color:#3d3190}
+.nb-body ul,.nb-body ol{padding-left:26px;margin:6px 0}
+.nb-body blockquote{margin:10px 0;padding:8px 14px;border-left:4px solid var(--accent);background:#f7f5ff;border-radius:0 10px 10px 0}
+.nb-body table{border-collapse:collapse;width:100%;margin:10px 0;table-layout:fixed}.nb-body td,.nb-body th{border:1px solid #cfcbe8;padding:6px 9px;vertical-align:top}
+.nb-body hr{border:0;border-top:2px solid var(--line);margin:14px 0}
+.nb-pic{float:right;width:min(320px,42%);margin:0 0 12px 20px;border-radius:12px;border:1px solid var(--line)}
+.nb-tag{display:inline;padding:0 1px;margin:0;border:0;border-bottom:2px dotted var(--accent);border-radius:0;background:var(--tint);color:inherit;font:inherit;line-height:inherit;cursor:pointer}
+.nb-tagged{clear:both;margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+.nb-tagged button{padding:3px 12px;border-radius:99px;font-size:.8rem;background:var(--tint);border-color:#d8d0fb;text-align:left}
+.nb-tools{position:sticky;top:-12px;z-index:4;display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:8px;margin-bottom:10px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 4px 14px rgba(45,39,102,.1)}
+.nb-tools button{min-width:34px;min-height:34px;padding:2px 8px;font-size:.88rem;line-height:1}
+.nb-tools button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.nb-tools i.sep{width:1px;height:24px;background:var(--line);margin:0 4px}
+.nb-tools .sw{min-width:28px;width:28px;padding:0;font-weight:800}
+.nb-title{width:100%;font-size:1.5rem!important;font-weight:700;margin-bottom:12px;border:0!important;border-bottom:2px solid var(--accent)!important;border-radius:0!important;padding:4px 0!important}
+.nb-edit{min-height:45vh;outline:none}.nb-edit:empty::before{content:attr(data-hint);color:#9aa0bd}
+.nb-photo{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}.nb-photo img{max-height:120px;max-width:100%;border-radius:10px;border:1px solid var(--line)}
+.nb-status{margin-left:auto;font-size:.8rem;color:var(--mute)}
+@media(max-width:799px){.nb-index{grid-template-columns:1fr 1fr;gap:8px}.nb-box{padding:10px;min-height:150px}.nb-tools{flex-wrap:nowrap;overflow-x:auto;top:-8px}.nb-tools>*{flex:none}.nb-pic{float:none;display:block;width:100%;margin:0 0 12px}}`;
+
+const HIGHLIGHT=[['#fff176','Yellow'],['#b9f6ca','Green'],['#b3e5fc','Blue'],['#ffcdd2','Pink']];
+const INK=[['#14213d','Black'],['#c0392b','Red'],['#1668d6','Blue'],['#0f7a58','Green']];
+const TOOLS=[['undo','↶','Undo'],['redo','↷','Redo'],0,['bold','<b>B</b>','Bold (Ctrl+B)'],['italic','<i>I</i>','Italic (Ctrl+I)'],['underline','<u>U</u>','Underline (Ctrl+U)'],['strikeThrough','<s>S</s>','Strike through'],0,
+ ['formatBlock:h2','H1','Heading'],['formatBlock:h3','H2','Subheading'],['formatBlock:div','¶','Normal text'],['fontSize:2','A−','Small text'],['fontSize:3','A','Normal size'],['fontSize:5','A+','Large text'],0,
+ ...HIGHLIGHT.map(([c,n])=>['hiliteColor:'+c,'✎',n+' highlight',`background:${c}`]),['hiliteColor:transparent','⌫','Remove highlight'],0,
+ ...INK.map(([c,n])=>['foreColor:'+c,'A',n+' text',`color:${c}`]),0,
+ ['insertUnorderedList','•≡','Bullet list'],['insertOrderedList','1.','Numbered list'],['outdent','⇤','Move left'],['indent','⇥','Move right'],['justifyLeft','⯇','Align left'],['justifyCenter','≡','Centre'],['justifyRight','⯈','Align right'],0,
+ ['formatBlock:blockquote','❝','Quote box'],['table','▦','Insert table'],['insertHorizontalRule','―','Divider line'],['removeFormat','Tx','Clear formatting']];
+
+let chapters=null,listening=false,draw=()=>{},openId=null,flush=()=>{};
+addEventListener('pagehide',()=>flush());
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+
+// ctx: {esc, D, col (the notes collection), toast, jump(tag)}
+export function notebookView(app,ctx){
+ const {esc,D,col,toast,jump}=ctx;
+ flush();
+ app.innerHTML=`<style>${CSS}</style><div class="nb"></div>`;
+ const box=app.querySelector('.nb'),$=s=>box.querySelector(s);
+ const list=terms();
+ let layered=false,screen='index',find='';
+ const ref=id=>D.doc(col(),id);
+ const byId=id=>(chapters||[]).find(c=>c.id===id);
+ const number=c=>chapters.indexOf(c)+1;
+ const sorted=a=>a.sort((x,y)=>x.created-y.created);
+ const failed=e=>{console.error(e);toast(e.code==='permission-denied'?'The database refused the notebook. Add a rule for "notes" in Firestore.':'Could not save the notebook: '+e.message)};
+
+ const enter=()=>{if(!layered){layered=true;openLayer(()=>{layered=false;openId=null;index()})}};
+ const toIndex=()=>{openId=null;if(layered){layered=false;closeLayer()}index()};
+
+ function index(){
+  flush();screen='index';app.scrollTop=0;
+  box.innerHTML=`<header class="d-head"><div><h1>My notebook</h1><p>Your own chapters. Names in your lists are tagged automatically.</p></div></header>
+  <input type="search" class="field nb-search" placeholder="Search chapters, names, topics" value="${esc(find)}" aria-label="Search chapters"><div class="nb-index"></div>`;
+  const grid=$('.nb-index');
+  const fill=()=>{
+   if(!chapters){grid.innerHTML='<div class="spin"></div>';return}
+   const f=find.trim().toLowerCase();
+   const cards=chapters.map(c=>{
+    const text=textOf(c.html),tags=unique(matches(c.title+' . '+text,list));
+    if(f&&!`${c.title} ${text} ${tags.map(t=>t.label).join(' ')}`.toLowerCase().includes(f))return '';
+    return `<button class="nb-box" data-open="${c.id}"><small>Chapter ${number(c)}</small><strong>${esc(c.title||'Untitled')}</strong><span class="nb-date">${written(c)}</span>${c.image?`<img src="${esc(c.image)}" alt="">`:''}<p>${esc(text.slice(0,200))}</p>${tags.length?`<span class="nb-chips">${tags.slice(0,3).map(t=>`<span>${esc(t.label.split(/[,:]/)[0])}</span>`).join('')}${tags.length>3?`<span>+${tags.length-3}</span>`:''}</span>`:''}</button>`;
+   }).join('');
+   grid.innerHTML=cards+(f?'':'<button class="nb-box nb-new" data-new><b>＋</b>New chapter</button>')||'<p>No chapter matches.</p>';
+  };
+  $('.nb-search').oninput=e=>{find=e.target.value;fill()};
+  grid.onclick=e=>{
+   if(e.target.closest('[data-new]')){const now=Date.now();enter();return edit({id:String(now),title:'',html:'',image:'',created:now},true)}
+   const b=e.target.closest('[data-open]');if(b){enter();read(b.dataset.open)}
+  };
+  draw=fill;fill();
+ }
+
+ const page=c=>{
+  const el=document.createElement('article');el.className='page';
+  el.innerHTML=`<span class="eyebrow">Chapter ${number(c)} of ${chapters.length}</span><h1>${esc(c.title||'Untitled')}</h1><p class="nb-date">${written(c)}</p><div>${c.image?`<img class="nb-pic" src="${esc(c.image)}" alt="Picture for ${esc(c.title)}">`:''}<div class="nb-body">${clean(c.html)}</div></div>`;
+  const tags=tagPage(el.querySelector('.nb-body'),list);
+  const all=[...new Map([...unique(matches(c.title,list)),...tags].map(t=>[t.key,t])).values()];
+  if(all.length)el.insertAdjacentHTML('beforeend',`<div class="nb-tagged"><small>Tagged in this chapter</small><div class="nb-chips">${all.map(t=>`<button type="button" data-tag="${esc(t.go)}">${esc(t.label)}</button>`).join('')}</div></div>`);
+  return el;
+ };
+
+ function read(id){
+  flush();const c=byId(id);if(!c)return toIndex();
+  screen='read';openId=id;app.scrollTop=0;
+  box.innerHTML=`<div class="nb-bar"><button data-a="index">← Index</button><button class="primary" data-a="edit">Edit</button><button data-a="del">Delete</button><span class="nb-gap"></span><button data-a="prev">‹ Previous</button><button data-a="next">Next ›</button></div><div class="book"></div>`;
+  const book=$('.book');book.append(page(c));
+  let current=c,finish=null;
+  const mark=()=>{$('[data-a=prev]').disabled=number(current)===1;$('[data-a=next]').disabled=number(current)===chapters.length};
+  const turn=step=>{
+   finish?.();
+   const to=chapters[chapters.findIndex(x=>x.id===current.id)+step];if(!to)return;
+   const old=book.querySelector(':scope>.page'),el=page(to),fwd=step>0;current=to;openId=to.id;mark();book.append(el);
+   if(matchMedia('(prefers-reduced-motion:reduce)').matches)return old.remove();
+   finish=curl(book,fwd?old:el,fwd,()=>{old.remove();finish=null});
+  };
+  mark();
+  box.querySelector('.nb-bar').onclick=e=>{
+   const a=e.target.closest('button')?.dataset.a;if(!a)return;
+   if(a==='index')toIndex();
+   if(a==='edit')edit(current);
+   if(a==='prev')turn(-1);
+   if(a==='next')turn(1);
+   if(a==='del'&&confirm(`Delete the chapter “${current.title||'Untitled'}”?`)){
+    D.deleteDoc(ref(current.id)).catch(failed);chapters=chapters.filter(x=>x.id!==current.id);toast('Chapter deleted.');toIndex();
+   }
+  };
+  book.onclick=e=>{const t=e.target.closest('[data-tag]');if(t)jump(t.dataset.tag)};
+  let x0,y0;book.ontouchstart=e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY};
+  book.ontouchend=e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.8)turn(dx<0?1:-1)};
+  // Data arriving from another device redraws the open page
+  draw=()=>{const now=byId(openId);if(now&&JSON.stringify(now)!==JSON.stringify(current)){current=now;book.replaceChildren(page(now));mark()}};
+ }
+
+ function edit(chapter,isNew){
+  screen='edit';openId=chapter.id;app.scrollTop=0;draw=()=>{};
+  const c={...chapter};
+  box.innerHTML=`<div class="nb-bar"><button data-a="done" class="primary">✓ Done</button><button data-a="index">← Index</button><span class="nb-status" role="status">${isNew?'Saves as you type':'Saved'}</span></div>
+  <div class="nb-tools" role="toolbar" aria-label="Formatting">${TOOLS.map(t=>t?`<button type="button" data-cmd="${t[0]}" title="${t[2]}" aria-label="${t[2]}"${t[3]?` class="sw" style="${t[3]}"`:''}>${t[1]}</button>`:'<i class="sep"></i>').join('')}</div>
+  <article class="page"><input class="field nb-title" maxlength="200" placeholder="Chapter title" aria-label="Chapter title" value="${esc(c.title)}">
+  <div class="nb-photo"></div><div class="nb-body nb-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Chapter text" data-hint="Start writing… for example about IRDAI, DRDO or the Kumbh Mela."></div>
+  <div class="nb-tagged"><small>Tags found as you write</small><div class="nb-chips"></div></div></article>`;
+  const title=$('.nb-title'),body=$('.nb-edit'),photo=$('.nb-photo'),status=$('.nb-status'),tools=$('.nb-tools');
+  body.innerHTML=clean(c.html);
+  let timer=0,dirty=false,created=!isNew,tagTimer=0,warned=false;
+
+  const write=fields=>{
+   c.updated=Date.now();
+   const data={id:c.id,title:c.title,html:c.html,created:c.created,updated:c.updated,...fields};
+   if(!created)data.image=c.image;
+   created=true;
+   const k=chapters?.findIndex(x=>x.id===c.id);
+   if(chapters)k<0?sorted(chapters).push({...c}):chapters[k]={...c};
+   D.setDoc(ref(c.id),data,{merge:true}).catch(failed);
+  };
+  const save=()=>{
+   clearTimeout(timer);if(!dirty)return;
+   c.title=title.value.trim();c.html=clean(body.innerHTML);
+   if(!created&&!c.title&&!textOf(c.html)&&!c.image)return;
+   if(c.html.length>400000){if(!warned){warned=true;toast('This chapter is too long to save. Move some of it to a new chapter.')}status.textContent='Not saved: too long';return}
+   dirty=false;write();status.textContent='Saved';
+  };
+  flush=save;
+  const tags=()=>{
+   const all=unique(matches(title.value+' . '+textOf(body.innerHTML),list));
+   $('.nb-tagged .nb-chips').innerHTML=all.map(t=>`<span>${esc(t.label)}</span>`).join('')||'<span>None yet</span>';
+  };
+  const changed=()=>{dirty=true;status.textContent='Saving…';clearTimeout(timer);timer=setTimeout(save,900);clearTimeout(tagTimer);tagTimer=setTimeout(tags,500)};
+  title.oninput=body.oninput=changed;
+  title.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();body.focus()}};
+
+  const picture=()=>{
+   photo.innerHTML=`${c.image?`<img src="${esc(c.image)}" alt="Chapter picture">`:''}<label class="ca-file">${c.image?'Change picture':'🖼 Add a picture'}<input type="file" accept="image/*"></label>${c.image?'<button type="button" class="quiet">Remove picture</button>':''}`;
+   photo.querySelector('input').onchange=e=>{if(e.target.files[0])setPicture(e.target.files[0])};
+   photo.querySelector('button')?.addEventListener('click',()=>setImage(''));
+  };
+  const setImage=data=>{c.image=data;c.title=title.value.trim();c.html=clean(body.innerHTML);write({image:data});picture();status.textContent='Saved'};
+  const setPicture=async file=>{
+   try{status.textContent='Adding picture…';const data=await shrink(file);if(box.contains(photo))setImage(data)}
+   catch(e){console.error(e);toast(e.message);status.textContent=''}
+  };
+  picture();tags();
+
+  const run=(cmd,value)=>{body.focus();document.execCommand('styleWithCSS',false,true);document.execCommand(cmd,false,value)};
+  document.execCommand('defaultParagraphSeparator',false,'div');
+  // Keeps the selected words selected while a button is pressed
+  tools.onmousedown=e=>e.preventDefault();
+  tools.onclick=e=>{
+   const b=e.target.closest('[data-cmd]');if(!b)return;
+   const [cmd,value]=b.dataset.cmd.split(':');
+   if(!body.contains(getSelection().anchorNode))body.focus();
+   if(cmd==='table')run('insertHTML',`<table><tbody>${'<tr><td><br></td><td><br></td><td><br></td></tr>'.repeat(3)}</tbody></table><div><br></div>`);
+   // With nothing selected the browser ignores "transparent", so white ends the highlight for what is typed next
+   else if(value==='transparent'&&getSelection().isCollapsed)run(cmd,'#ffffff');
+   else run(cmd,cmd==='formatBlock'?`<${value}>`:value);
+   changed();states();
+  };
+  const states=()=>{
+   if(!body.isConnected)return document.removeEventListener('selectionchange',states);
+   for(const cmd of ['bold','italic','underline','strikeThrough','insertUnorderedList','insertOrderedList'])tools.querySelector(`[data-cmd="${cmd}"]`).classList.toggle('on',body.contains(getSelection().anchorNode)&&document.queryCommandState(cmd));
+  };
+  document.addEventListener('selectionchange',states);
+  body.onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();run(e.shiftKey?'outdent':'indent');changed()}};
+  // Pasted web pages keep their structure but not their fonts and colours. A pasted image becomes the picture.
+  body.onpaste=e=>{
+   const data=e.clipboardData,file=[...data.items].find(x=>x.type.startsWith('image/'))?.getAsFile();
+   const html=data.getData('text/html'),text=data.getData('text/plain');
+   e.preventDefault();
+   if(file&&!text)return setPicture(file);
+   if(html)run('insertHTML',clean(html,false));else run('insertText',text);
+   changed();
+  };
+  body.ondrop=e=>{e.preventDefault();const file=e.dataTransfer.files?.[0];if(file?.type.startsWith('image/'))setPicture(file)};
+
+  box.querySelector('.nb-bar').onclick=e=>{
+   const a=e.target.closest('button')?.dataset.a;if(!a)return;
+   save();
+   if(a==='index'||!created)toIndex();else read(c.id);
+  };
+  if(isNew)title.focus();
+ }
+
+ if(!listening){
+  listening=true;
+  D.onSnapshot(col(),s=>{chapters=sorted(s.docs.map(d=>d.data()).filter(d=>d.id&&d.created));draw()},e=>{listening=false;chapters=[];failed(e);draw()});
+ }
+ // After following a tag, Back returns to the chapter you were reading
+ const resume=openId;
+ index();
+ if(resume)queueMicrotask(()=>{if(box.isConnected&&byId(resume)){enter();read(resume)}});
+}
