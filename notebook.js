@@ -158,6 +158,11 @@ const CSS=`.nb{max-width:1100px;margin:0 auto}.nb button{font-family:inherit}
 .nb-file-bar{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line);background:var(--tint)}
 .nb-file-bar strong{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.88rem;color:var(--ink)}
 .nb-file-bar button{padding:3px 10px;font-size:.82rem}
+.nb-dir{position:relative;overflow:hidden;border-color:#ded5ff;background:linear-gradient(145deg,#fff 25%,#f4f0ff 100%);text-align:left;cursor:grab;transition:transform .16s,box-shadow .16s,border-color .16s}
+.nb-move-files{grid-column:1/-1;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff}.nb-move-files summary{cursor:pointer;font-weight:650;color:var(--ink)}.nb-move-files>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.nb-move-files .nb-dir{flex:1 1 150px;min-height:100px}
+.nb-dir::before{content:attr(data-initial);display:grid;place-items:center;flex:none;width:42px;height:42px;margin-bottom:8px;border-radius:14px;background:linear-gradient(140deg,#ffbd38,#ff8f42);color:#fff;font-size:1.35rem;font-weight:850;box-shadow:inset 0 1px 0 #ffffff80,0 5px 12px #ec9a3830;text-shadow:0 2px 3px #8d470b55}
+.nb-dir strong{display:block}.nb-dir.drag-over{transform:translateY(-2px);border-color:var(--accent);box-shadow:0 0 0 3px var(--tint)}
+.nb-box[draggable=true]{cursor:grab}.nb-box.dragging{opacity:.45}
 .nb-doc{flex:1;min-height:0;overflow:auto;padding:10px;background:#e9edf0}
 .nb-sheet{margin:0 auto 10px;background:#fff;box-shadow:0 2px 10px rgba(20,33,61,.15)}.nb-sheet canvas{display:block;width:100%}
 .nb-word section.docx{width:auto!important;min-height:0!important;margin:0 0 10px;padding:20px!important;background:#fff;box-shadow:0 2px 10px rgba(20,33,61,.15);overflow-wrap:anywhere}.nb-word img{max-width:100%}
@@ -249,11 +254,11 @@ export function notebookView(app,ctx){
    const here=folders.find(x=>x.id===folder);if(!here)folder='';
    $('.nb-where').textContent=here?'File: '+here.title:'Make files to sort your notes, or keep notes right here.';
    $('.nb-folder').innerHTML=here?'<button data-f="up">← All files</button><button data-f="rename">Rename file</button><button data-f="remove">Delete file</button>':'<button data-f="new">📁 New file</button>';
-   const files_=folder||f?'':folders.map(x=>`<button class="nb-box nb-dir" data-dir="${x.id}"><strong>📁 ${esc(x.title)}</strong><span class="nb-date">${notes.filter(c=>c.folderId===x.id).length} notes</span></button>`).join('');
+   const files_=f?'':folder?`<details class="nb-move-files"><summary>Move a note to another file</summary><div><button class="nb-box nb-dir nb-main-drop" data-dir="" data-initial="⌂" aria-label="Drop here to move a note to the main notebook"><strong>Main notebook</strong><span class="nb-date">Drop here to move it out of this file</span></button>${folders.filter(x=>x.id!==folder).map(x=>`<button class="nb-box nb-dir" data-dir="${x.id}" data-initial="${esc((x.title||'?').trim().charAt(0).toUpperCase())}" aria-label="Drop here to move a note into ${esc(x.title)}"><strong>${esc(x.title)}</strong><span class="nb-date">${notes.filter(c=>c.folderId===x.id).length} notes</span></button>`).join('')}</div></details>`:folders.map(x=>`<button class="nb-box nb-dir" data-dir="${x.id}" data-initial="${esc((x.title||'?').trim().charAt(0).toUpperCase())}" aria-label="Open file ${esc(x.title)}. Drop a note here to move it"><strong>${esc(x.title)}</strong><span class="nb-date">${notes.filter(c=>c.folderId===x.id).length} notes · drop a note to move</span></button>`).join('');
    const cards=notes.filter(c=>f&&!folder||inFolder(c)===folder).map(c=>{
     const text=textOf(c.html),tags=unique(matches(c.title+' . '+text,list));
     if(f&&!`${c.title} ${text} ${tags.map(t=>t.label).join(' ')}`.toLowerCase().includes(f))return '';
-    return `<button class="nb-box" data-open="${c.id}"><small>Note ${number(c)}</small><strong>${esc(c.title||'Untitled')}</strong><span class="nb-date">${written(c)}</span>${c.image?`<img referrerpolicy="no-referrer" src="${esc(c.image)}" alt="">`:''}<p>${esc(text.slice(0,200))}</p>${c.files?.length?`<span class="nb-date">📎 ${c.files.length} ${c.files.length===1?'file':'files'}</span>`:''}${tags.length?`<span class="nb-chips">${tags.slice(0,3).map(t=>`<span>${esc(t.label.split(/[,:]/)[0])}</span>`).join('')}${tags.length>3?`<span>+${tags.length-3}</span>`:''}</span>`:''}</button>`;
+    return `<button class="nb-box" data-open="${c.id}" draggable="true" aria-label="Drag to move ${esc(c.title||'Untitled')} into a file"><small>Note ${number(c)}</small><strong>${esc(c.title||'Untitled')}</strong><span class="nb-date">${written(c)}</span>${c.image?`<img referrerpolicy="no-referrer" src="${esc(c.image)}" alt="">`:''}<p>${esc(text.slice(0,200))}</p>${c.files?.length?`<span class="nb-date">📎 ${c.files.length} ${c.files.length===1?'file':'files'}</span>`:''}${tags.length?`<span class="nb-chips">${tags.slice(0,3).map(t=>`<span>${esc(t.label.split(/[,:]/)[0])}</span>`).join('')}${tags.length>3?`<span>+${tags.length-3}</span>`:''}</span>`:''}</button>`;
    }).join('');
    grid.innerHTML=files_+cards+(f?'':'<button class="nb-box nb-new" data-new><b>＋</b>New note</button>')||'<p>No note matches.</p>';
   };
@@ -263,6 +268,11 @@ export function notebookView(app,ctx){
    const d=e.target.closest('[data-dir]');if(d){folder=d.dataset.dir;find='';enter();return index()}
    const b=e.target.closest('[data-open]');if(b){enter();read(b.dataset.open)}
   };
+  let dragging=null;
+  grid.ondragstart=e=>{const card=e.target.closest('[data-open]');if(!card)return;dragging=card.dataset.open;e.dataTransfer.setData('text/plain',dragging);e.dataTransfer.effectAllowed='move';card.classList.add('dragging')};
+  grid.ondragend=e=>{e.target.closest('[data-open]')?.classList.remove('dragging');grid.querySelectorAll('.drag-over').forEach(x=>x.classList.remove('drag-over'));dragging=null};
+  grid.ondragover=e=>{if(e.target.closest('[data-dir]')||folder){e.preventDefault();const target=e.target.closest('[data-dir]');grid.querySelectorAll('.drag-over').forEach(x=>{if(x!==target)x.classList.remove('drag-over')});target?.classList.add('drag-over');e.dataTransfer.dropEffect='move'}};
+  grid.ondrop=e=>{const target=e.target.closest('[data-dir]');if(!target&&!folder)return;e.preventDefault();const id=e.dataTransfer.getData('text/plain')||dragging,c=byId(id),to=target?target.dataset.dir:folder;if(!c||inFolder(c)===to)return;const dest=folders.find(x=>x.id===to),label=dest?.title||'the main notebook';if(!confirm(`Move “${c.title||'Untitled'}” to ${label}?`))return;c.folderId=to;D.setDoc(ref(c.id),{folderId:to,updated:Date.now()},{merge:true}).then(()=>toast(`Moved to ${label}.`)).catch(failed);fill()};
   $('.nb-folder').onclick=e=>{
    const a=e.target.closest('button')?.dataset.f,here=folders.find(x=>x.id===folder);if(!a)return;
    if(a==='up'){folder='';return toIndex()}
