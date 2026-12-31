@@ -751,3 +751,55 @@ body.reading main#app{padding-top:8px;padding-bottom:8px}
 .reading .topic-aside>.atlas-links>small{flex:0 0 100%;color:#6255a7;font-size:.72rem;font-weight:700;text-align:center}
 .reading .topic-aside>.atlas-links .secondary{min-height:30px;max-width:100%;padding:4px 7px;border-radius:8px;font-size:.76rem;line-height:1.25;white-space:normal;text-align:center;overflow-wrap:anywhere}
 @media(max-width:799px){.reading .page>.topic-kicker{align-items:flex-start;flex-direction:column;gap:5px}.reading .topic-note-tags{flex:1 1 100%;justify-content:flex-start;max-width:100%}.reading .topic-note-select{max-width:100%}.reading .topic-aside>.atlas-links{max-width:340px;margin-left:0;margin-right:0}}
+
+/* Mobile reader: keep the topic and its note tags reachable in compact rows. */
+@media(max-width:799px){
+ .reading .reader-top{display:block;padding:8px 10px}
+ .reading .reader-heading{display:none}
+ .reading .reader-tools{display:flex;flex-wrap:nowrap!important;justify-content:flex-start;gap:6px;width:100%;overflow-x:auto!important;overflow-y:hidden;padding:1px 0 5px;scrollbar-width:thin;overscroll-behavior-x:contain}
+ .reading .reader-tools>*{flex:0 0 auto}
+ .reading .reader-tools button,.reading .reader-more>summary{min-height:40px;padding:7px 10px;font-size:.82rem}
+ .reading .page>.topic-kicker{display:flex;flex-direction:row;align-items:center;flex-wrap:nowrap;gap:8px;margin-bottom:8px}
+ .reading .topic-kicker>.eyebrow{flex:0 0 auto;font-size:.8rem;white-space:nowrap}
+ .reading .topic-note-tags{display:flex;flex:1 1 0;flex-wrap:nowrap;justify-content:flex-start;gap:6px;width:0;max-width:none;min-width:0;overflow-x:auto;overflow-y:hidden;padding-bottom:3px;scrollbar-width:thin;overscroll-behavior-x:contain}
+ .reading .topic-note-tags>*{flex:0 0 auto}
+ .reading .topic-note-tags .note-related{max-width:180px;min-height:32px;font-size:.76rem}
+ .reading .topic-note-tags .note-related button{max-width:125px;white-space:normal}
+ .reading .topic-note-select{width:142px;max-width:142px;min-height:32px;font-size:.73rem}
+ .reading .page .topic-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:7px}
+ .reading .topic-aside{display:flex;flex-direction:column;align-items:center;width:100%;max-width:none;gap:0}
+ .reading .topic-aside>.topic-visual{width:min(100%,280px);margin:0}
+ .reading .topic-aside>.atlas-links{width:auto;max-width:100%;margin:6px 0 8px;padding:3px 0;border:0;border-radius:0;background:transparent;gap:6px}
+ .reading .topic-aside>.atlas-links>small{flex:0 0 auto;text-align:left}
+ .reading .topic-aside>.atlas-links .secondary{max-width:100%;min-height:32px;padding:5px 8px}
+ .reading .topic-content{min-height:0;padding-right:6px}
+ .reading .reader-controls{gap:6px}
+ .reading .reader-controls button{min-height:40px;padding:6px 10px;font-size:.84rem}
+}
+
+/* Mobile split notes: scroll the whole news page so its points never collapse away. */
+@media(max-width:799px){
+ .note-dock{height:36dvh!important}
+ body.reading.notes-open main#app{height:calc(64dvh - 68px - env(safe-area-inset-bottom))!important}
+ body.reading.notes-open .book{flex:1 1 0;min-height:0;margin:6px 0}
+ body.reading.notes-open .book .page:not(.editing){display:block;height:100%;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding:14px}
+ body.reading.notes-open .page:not(.toc-page)>.topic-kicker{display:flex}
+ body.reading.notes-open .page:not(.toc-page)>.topic-layout{display:block;height:auto;min-height:0;overflow:visible;margin:0}
+ body.reading.notes-open .page:not(.toc-page) .topic-aside{display:flex;flex-direction:column;align-items:center;width:100%;max-width:none}
+ body.reading.notes-open .page:not(.toc-page) .topic-aside>.topic-visual{width:min(100%,240px);margin:0 auto}
+ body.reading.notes-open .page:not(.toc-page) .topic-content{height:auto;min-height:0;max-height:none;overflow:visible;padding:0;margin-top:8px}
+ body.reading.notes-open .page:not(.toc-page) .topic-content .note-points{margin:0;padding-bottom:8px}
+ body.reading.notes-open .page:not(.toc-page) .topic-content .note-points>li{padding:7px 0}
+ body.reading.notes-open .page:not(.toc-page) .topic-content>.add-point{margin:10px 0}
+}
+
+/* Use one native touch scroller for the mobile Notes dock. */
+@media(max-width:799px){
+ .note-dock{display:block!important;position:fixed!important;overflow-x:hidden!important;overflow-y:scroll!important;-webkit-overflow-scrolling:touch;touch-action:auto!important;overscroll-behavior-y:auto!important;scrollbar-gutter:stable;pointer-events:auto;z-index:20}
+ .note-dock>header{position:sticky;top:0;z-index:3;background:#f8f7fd}
+ .note-dock>div{display:block;flex:none;min-height:0;overflow:visible!important;overscroll-behavior:auto!important;touch-action:auto!important;padding:0 10px 14px}
+ .note-dock .nb{height:auto;min-height:0}
+ .note-dock .nb-left{height:auto;min-height:0;overflow:visible!important}
+ .note-dock .nb .book{height:auto;min-height:0;overflow:visible}
+ .note-dock .nb .page{height:auto;min-height:0;overflow:visible}
+}
