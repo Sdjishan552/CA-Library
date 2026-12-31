@@ -13,7 +13,7 @@ export function homeView(app,days,{esc,read,go,sync}){
  // Keep this panel focused on the current day; older editions remain available
  // from the calendar and the daily book reader.
  const todaysEdition=days.find(d=>d.date===today);
- const bare=x=>![...(x.points||[]),...(x.extraPoints||[])].some(p=>String(p).trim());
+ const bare=x=>!x.pic&&![...(x.points||[]),...(x.extraPoints||[])].some(p=>String(p).trim());
  const row=(t,label)=>`<button class="line${bare(t.x)?' bare':''}" data-open="${t.d.date}" data-topic="${t.i+1}"><span>${label}</span>${esc(t.x.title)}${bare(t.x)?' <em class="bare-tag">Headline only</em>':''}</button>`;
  app.innerHTML=`<div class="dash">
  <header class="d-head"><div><h1>Good ${hour<12?'morning':hour<17?'afternoon':'evening'}</h1><p>${now.toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</p></div>
@@ -26,7 +26,7 @@ export function homeView(app,days,{esc,read,go,sync}){
   <button data-go="booster"><strong>👥</strong>Key people</button>
   <button data-go="random"><strong>🔀</strong>Random revision</button>
   <button data-go="rivers"><strong>🌊</strong>Rivers of India</button>
-  <button data-go="bengal"><strong>🐅</strong>Rivers of West Bengal</button>
+  <button data-go="notebook"><strong>📓</strong>My notebook</button>
  </section>
  <section class="panel d-cal"><div class="p-head"><h2 id="c-title"></h2><span><button id="c-prev" aria-label="Previous month">‹</button><button id="c-next" aria-label="Next month">›</button></span></div>
   <div class="cal-week">${'Mon,Tue,Wed,Thu,Fri,Sat,Sun'.split(',').map(x=>`<span>${x}</span>`).join('')}</div><div class="cal-grid"></div><p class="cal-note"></p></section>
