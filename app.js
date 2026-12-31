@@ -34,7 +34,16 @@ let notes=[], shutNotes=null;
 const noteName=x=>esc(x.title||'Untitled');
 const noteOptions=()=>{const files=notes.filter(x=>x.folder),list=notes.filter(x=>!x.folder&&x.created),opts=a=>a.map(x=>`<option value="${x.id}">${noteName(x)}</option>`).join('');
  return '<option value="">🔗 Link a note…</option>'+opts(list.filter(x=>!files.some(f=>f.id===x.folderId)))+files.map(f=>`<optgroup label="${noteName(f)}">${opts(list.filter(x=>x.folderId===f.id))}</optgroup>`).join('')};
-const noteLinks=x=>`<div class="note-links">${(x.notes||[]).map(id=>notes.find(n=>n.id===id)).filter(Boolean).map(n=>`<span><button type="button" data-note="${n.id}">📓 ${noteName(n)}</button><button type="button" data-unlink="${n.id}" aria-label="Unlink ${noteName(n)}">✕</button></span>`).join('')}<select data-link aria-label="Link a note to this topic">${noteOptions()}</select></div>`;
+const noteText=n=>`${n.title||''} ${String(n.html||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ')}`;
+const autoNoteMatch=(x,n)=>{
+ const hay=`${x.title||''} ${(x.points||[]).join(' ')}`.toLocaleLowerCase();
+ const title=(n.title||'').trim();
+ if(title.length>=3&&new RegExp(`(^|[^\\p{L}\\p{N}])${title.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&').replace(/\s+/g,'\\s+')}(?=$|[^\\p{L}\\p{N}])`,'iu').test(hay))return true;
+ const stop=new Set('about after again also among and any are been being between both came can come could each from have here into just like made make many more most much must near only other over same some such than that their them then there these they this those through under until very was were what when where which while will with would your'.split(' '));
+ const terms=noteText(n).toLocaleLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'’-]{4,}/gu)||[];
+ return [...new Set(terms)].some(t=>!stop.has(t)&&new RegExp(`(^|[^\\p{L}\\p{N}])${t.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&')}(?=$|[^\\p{L}\\p{N}])`,'iu').test(hay));
+};
+const noteLinks=x=>{const explicit=new Set(x.notes||[]),linked=notes.filter(n=>n.created&&!n.folder&&(explicit.has(n.id)||autoNoteMatch(x,n)));return `<div class="note-links" data-note-topic="${esc(x.title||'')}">${linked.map(n=>`<span><button type="button" data-note="${n.id}">📓 ${noteName(n)}${explicit.has(n.id)?'':' · matched'}</button>${explicit.has(n.id)?`<button type="button" data-unlink="${n.id}" aria-label="Unlink ${noteName(n)}">✕</button>`:''}</span>`).join('')}<select data-link aria-label="Link a note to this topic">${noteOptions()}</select></div>`};
 const closeNotes=()=>{shutNotes?.();shutNotes=null;document.querySelector('.note-dock')?.remove();document.body.classList.remove('notes-open')};
 function openNotes(open){
  closeNotes();
@@ -51,7 +60,7 @@ A.onAuthStateChanged(auth,u=>{
   if(u&&u.email!==OWNER_EMAIL){A.signOut(auth);return toast('This app is private.')}
  nav.hidden=!u;
  if(u)autoUpdate();
- if(u)D.onSnapshot(col('notes'),s=>{notes=s.docs.map(d=>d.data());document.querySelectorAll('[data-link]').forEach(e=>e.innerHTML=noteOptions())},e=>console.info(e));
+ if(u)D.onSnapshot(col('notes'),s=>{notes=s.docs.map(d=>d.data());document.querySelectorAll('[data-link]').forEach(e=>e.innerHTML=noteOptions());document.querySelectorAll('.note-links[data-note-topic]').forEach(el=>{const title=el.dataset.noteTopic,x=days.flatMap(d=>d.items).find(i=>i.title===title);if(x)el.outerHTML=noteLinks(x)})},e=>console.info(e));
  else closeNotes();
  if(!u){show(`<section class="welcome"><div class="welcome-copy"><span class="eyebrow">Your personal study desk</span><h1>Make current affairs easier to revisit.</h1><p>Keep each day’s notes in one calm, searchable library. Sign in to open your study space.</p><button id="in" class="primary">Continue with Google</button></div><div class="welcome-action"><img src="icon-192.png" alt="CA Library"></div></section>`);
   $('#in').onclick=()=>A.signInWithPopup(auth,new A.GoogleAuthProvider()).catch(e=>toast(e.message));return}
