@@ -1,6 +1,5 @@
 // Add Current Affairs: title and content, each typed or read from a cropped image, in either order.
 import {allDrafts,putDraft,removeDraft} from './drafts.js';
-import {openLayer,closeLayer} from './back.js';
 
 const OCR_URL='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
 const PARTS=[
@@ -49,19 +48,6 @@ document.head.insertAdjacentHTML('beforeend',`<style>
 }
 </style>`);
 
-// Asks what to do with typed text when a screenshot has been read. Resolves 'both', 'replace' or ''.
-const askText=name=>new Promise(done=>{
- const box=document.createElement('dialog');box.style.cssText='max-width:min(420px,92vw);border:0;border-radius:16px;padding:22px';
- box.innerHTML=`<h2>The ${name} box already has text</h2><p>What should happen to the text read from your screenshot?</p><div style="display:flex;flex-direction:column;gap:8px"><button type="button" class="primary" value="both">Keep my text and add screenshot text below</button><button type="button" value="replace">Remove my text, keep only screenshot text</button><button type="button" value="">Cancel (keep only my text)</button></div>`;
- if(name==='title')box.querySelector('[value=both]').textContent='Keep my text and add screenshot text after it';
- document.body.append(box);
- const end=(v,fromBack)=>{if(!fromBack)closeLayer();box.close();box.remove();done(v)};
- openLayer(()=>end('',true));
- box.onclick=e=>{const b=e.target.closest('button');if(b)end(b.value)};
- box.oncancel=e=>{e.preventDefault();end('')};
- box.showModal();
-});
-
 // The Title and Content sections, each with its text box, image drop zone and crop tool.
 const sections=()=>`<div class="ca-grid">${PARTS.map(p=>`<section class="ca-part" data-part="${p.key}" tabindex="-1" aria-label="${p.name}">
   <div class="ca-head"><h2>${p.name}</h2><button type="button" class="ca-big" aria-pressed="false">Enlarge</button></div>
@@ -72,8 +58,9 @@ const sections=()=>`<div class="ca-grid">${PARTS.map(p=>`<section class="ca-part
   </div>
   <div class="ca-crop" hidden>
    <div class="ca-stage"><canvas tabindex="0" aria-label="${p.name} image crop. Arrow keys move the selection."></canvas></div>
-   <p class="ca-hint">Drag over the text and let go to read it. With a crop selected, arrow keys move it (Shift is faster).</p>
+   <p class="ca-hint">Click in the text box where the words should go, then drag over the text. To keep the picture itself, press “Save as picture” first. With a crop selected, arrow keys move it (Shift is faster).</p>
    <div class="ca-actions">
+    <button type="button" data-act="picture" aria-pressed="false">🖼 Save as picture (no text)</button>
     <button type="button" data-act="clear">Clear crop</button>
     <label class="ca-file">Replace<input type="file" accept="image/*"></label>
     <button type="button" class="quiet" data-act="remove">Remove image</button>
@@ -97,10 +84,11 @@ function wireGrid(form){
 
 // Edit a saved topic: its current text is filled in, and images can be cropped to add more.
 export function topicEditor(host,{title,points,toast,save,cancel}){
+ let shot=null;
  const form=document.createElement('form');form.className='ca topic-editor';form.noValidate=true;form.tabIndex=-1;
  form.innerHTML=`${sections()}
  <div class="ca-foot">
-  <p>Edit the text, or paste a screenshot. Text read from the Content image is added below your points.</p>
+  <p>Edit the text, or paste a screenshot. Text read from it goes where your cursor is.</p>
   <button type="button" data-cancel>Cancel</button>
   <button type="submit" class="primary">Save changes</button>
  </div>`;
@@ -113,7 +101,10 @@ export function topicEditor(host,{title,points,toast,save,cancel}){
  form.oninput=()=>{dirty=true};
  form.querySelectorAll('.ca-part').forEach(part=>{
   const key=part.dataset.part;
-  parts[key]=setup(part,{busy,toast,append:key==='content',changed:()=>{dirty=true},keep:blob=>{blob?held.add(key):held.delete(key)}});
+  parts[key]=setup(part,{busy,toast,changed:()=>{dirty=true},keep:blob=>{blob?held.add(key):held.delete(key)},picture:data=>{
+   dirty=true;
+   if(data){for(const k in parts)if(k!==key)parts[k].off();shot={key,data}}else if(shot?.key===key)shot=null;
+  }});
  });
  wireGrid(form);
  heading.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
@@ -136,7 +127,7 @@ export function topicEditor(host,{title,points,toast,save,cancel}){
   if(busy.size)return toast('Wait for the image to finish reading.');
   if(!name)return toast('A topic needs a heading.');
   const button=form.querySelector('[type=submit]');button.disabled=true;button.textContent='Saving…';
-  if(!await save(name,list)){button.disabled=false;button.textContent='Save changes'}
+  if(!await save(name,list,shot?.data)){button.disabled=false;button.textContent='Save changes'}
  };
  form.focus({preventScroll:true});
 }
@@ -145,7 +136,7 @@ const blankImages=d=>!d.images.title&&!d.images.content;
 const isEmpty=d=>blankImages(d)&&!d.title.trim()&&!d.content.trim();
 
 // A stack of news pages. Paste screenshots quickly during class; crop and save them later.
-export function currentAffairsView(host,{toast,popup,save,back,today,fullDate}){
+export function currentAffairsView(host,{toast,popup,save,back,today,fullDate,keepPicture}){
  host.innerHTML=`<div class="ca-book">
  <div class="ca-bar">
   <button type="button" data-go="-1" aria-label="Previous news">‹ Prev</button>
@@ -163,8 +154,8 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate}){
  const persist=d=>{
   clearTimeout(d.timer);
   if(!drafts.includes(d)||!root.isConnected)return;
-  const {id,date,title,content,images}=d;
-  (isEmpty(d)?removeDraft(id):putDraft({id,date,title,content,images})).catch(warn);
+  const {id,date,title,content,images,shot}=d;
+  (isEmpty(d)?removeDraft(id):putDraft({id,date,title,content,images,shot})).catch(warn);
  };
  const later=d=>{clearTimeout(d.timer);d.timer=setTimeout(persist,300,d)};
  const newDraft=()=>{
@@ -201,7 +192,11 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate}){
   form.oninput=changed;date.onchange=changed;
   form.querySelectorAll('.ca-part').forEach(part=>{
    const key=part.dataset.part;
-   parts[key]=setup(part,{busy,toast,changed,keep:blob=>{if(blob)d.images[key]=blob;else delete d.images[key];persist(d);bar()}});
+   parts[key]=setup(part,{busy,toast,changed,keep:blob=>{if(blob)d.images[key]=blob;else delete d.images[key];persist(d);bar()},picture:data=>{
+    if(data){for(const k in parts)if(k!==key)parts[k].off();d.shot={key,data}}else if(d.shot?.key===key)delete d.shot;
+    persist(d);bar();
+   }});
+   if(d.shot?.key===key)parts[key].restorePicture();
    if(d.images[key])parts[key].setImage(d.images[key],true);
   });
   form.querySelector('[data-back]').onclick=back;
@@ -210,13 +205,13 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate}){
 
   form.onsubmit=async e=>{
    e.preventDefault();
-   const heading=title.value.trim(),day=date.value,points=content.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+   const heading=title.value.trim()||(d.shot?'Picture note':''),day=date.value,points=content.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
    if(busy.size)return toast('Wait for the image to finish reading.');
    if(!heading)return toast('Enter a title.');
    if(!day)return toast('Choose the edition date.');
    const button=form.querySelector('[type=submit]');button.disabled=true;button.textContent='Saving…';busy.add('save');
    try{
-    const synced=await save(day,{title:heading,points});
+    const synced=await save(day,{title:heading,points,...(d.shot?{pic:keepPicture(d.shot.data)}:{})});
     popup(synced?`News added to ${fullDate(day)}.`:'Saved on this device. It will sync when you are online.');
     remove(d);
    }catch(error){
@@ -297,11 +292,13 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate}){
  });
 }
 
-function setup(part,{busy,toast,keep,changed,append}){
+function setup(part,{busy,toast,keep,changed,picture}){
  const key=part.dataset.part,q=s=>part.querySelector(s);
  const stage=q('.ca-stage'),field=q('.ca-text'),drop=q('.ca-drop'),tools=q('.ca-crop'),canvas=q('canvas'),ctx=canvas.getContext('2d'),status=q('.ca-status');
  // crop is held in canvas pixels. version changes whenever the image does, so late results are ignored.
- let image=null,crop=null,start=null,version=0,lastRead='';
+ let image=null,crop=null,start=null,version=0,lastRead='',lastAt=0;
+ // only: the image is saved as a picture and no text is read from it.
+ let only=false;
  // timer: waits for arrow keys to stop. running/again: one reading at a time, always of the latest crop.
  let timer=0,running=false,again=false;
  // fresh: a newly drawn crop, as opposed to an adjustment of the last one.
@@ -344,7 +341,25 @@ function setup(part,{busy,toast,keep,changed,append}){
  };
  new ResizeObserver(fitImage).observe(stage);
 
+ const press=on=>{only=on;const b=q('[data-act=picture]');b.setAttribute('aria-pressed',on);b.textContent=on?'✓ Saving as picture':'🖼 Save as picture (no text)';b.classList.toggle('primary',on)};
+ // The cropped area, or the whole image when there is no crop
+ const capture=()=>{
+  if(!image)return;
+  const r=image.naturalWidth/canvas.width,c=crop||{x:0,y:0,w:canvas.width,h:canvas.height},sw=c.w*r,sh=c.h*r;
+  let data;
+  for(const [side,quality] of [[1600,.9],[1300,.8],[1000,.7],[800,.6]]){
+   const k=Math.min(1,side/sw,side/sh),out=document.createElement('canvas');
+   out.width=Math.max(1,Math.round(sw*k));out.height=Math.max(1,Math.round(sh*k));
+   const o=out.getContext('2d');o.fillStyle='#fff';o.fillRect(0,0,out.width,out.height);
+   o.drawImage(image,c.x*r,c.y*r,sw,sh,0,0,out.width,out.height);
+   data=out.toDataURL('image/jpeg',quality);if(data.length<600000)break;
+  }
+  picture(data);status.textContent=crop?'The cropped area will be saved as a picture.':'This picture will be saved. Drag to keep only a part of it.';
+ };
+ const off=()=>{if(only){press(false);picture(null);status.textContent=''}};
+
  const reset=()=>{
+  off();
   version++;clearTimeout(timer);image=null;crop=null;start=null;busy.delete(key);
   tools.hidden=true;drop.hidden=false;status.textContent='';
   part.querySelectorAll('input[type=file]').forEach(i=>i.value='');
@@ -363,6 +378,7 @@ function setup(part,{busy,toast,keep,changed,append}){
    drop.hidden=true;tools.hidden=false;
    status.textContent='Image ready. Drag over the text you want.';
    fitImage();
+   if(only&&!restore)capture();
   };
   img.onerror=()=>{URL.revokeObjectURL(url);if(mine===version)keep(null);toast('This image could not be opened.')};
   img.src=url;
@@ -409,13 +425,14 @@ function setup(part,{busy,toast,keep,changed,append}){
   if(!start)return;const {from}=start;start=null;
   if(crop&&(crop.w<8*unit()||crop.h<8*unit()))crop=null;
   draw();
-  if(crop&&(busy.has(key)||!from||['x','y','w','h'].some(k=>crop[k]!==from[k])))readCrop();
+  if(only)capture();
+  else if(crop&&(busy.has(key)||!from||['x','y','w','h'].some(k=>crop[k]!==from[k])))readCrop();
   else if(!crop&&!running)busy.delete(key);
  };
  canvas.onpointerup=release;
  canvas.onpointercancel=()=>{start=null;draw()};
  // Arrow keys read once you stop pressing them.
- const readSoon=()=>{clearTimeout(timer);busy.add(key);timer=setTimeout(readCrop,800)};
+ const readSoon=()=>{clearTimeout(timer);if(only)return capture();busy.add(key);timer=setTimeout(readCrop,800)};
  canvas.onkeydown=e=>{
   const move={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
   if(e.key==='Escape'){stop();return}
@@ -432,7 +449,11 @@ function setup(part,{busy,toast,keep,changed,append}){
  // Clears the crop and drops any reading still waiting or in progress.
  const stop=()=>{clearTimeout(timer);version++;crop=null;busy.delete(key);status.textContent='';draw()};
 
- q('[data-act=clear]').onclick=stop;
+ q('[data-act=clear]').onclick=()=>{stop();if(only)capture()};
+ q('[data-act=picture]').onclick=()=>{
+  if(only)return off();
+  clearTimeout(timer);version++;busy.delete(key);press(true);capture();
+ };
  q('[data-act=remove]').onclick=()=>{reset();keep(null);drop.focus()};
 
  async function readCrop(){
@@ -453,29 +474,21 @@ function setup(part,{busy,toast,keep,changed,append}){
    if(mine!==version||again)return;
    const lines=cleanLines(result.data.text);
    if(!lines.length)throw Error('No text found. Try a clearer or larger crop.');
-   let text=key==='title'?lines.join(' '):toPoints(lines);
+   const text=key==='title'?lines.join(' '):toPoints(lines);
+   // The words go where the cursor is. Adjusting the same crop again swaps the last reading in place.
+   const adjusting=!fresh&&lastRead&&field.value.slice(lastAt,lastAt+lastRead.length)===lastRead;
+   const from=adjusting?lastAt:field.selectionStart,to=adjusting?lastAt+lastRead.length:field.selectionEnd;
+   const head=field.value.slice(0,from),tail=field.value.slice(to);
+   const lineEnd=key==='content'&&(!tail||tail.startsWith('\n'));
+   const before=head&&!/\s$/.test(head)?(lineEnd?'\n':' '):'';
+   const after=tail&&!/^\s/.test(tail)?(key==='content'&&(!head||head.endsWith('\n'))?'\n':' '):'';
    const max=field.maxLength>0?field.maxLength:Infinity;
-   const gap=key==='title'?' ':'\n';
-   // Adjusting the same crop again only swaps the last reading; typed text stays as it is.
-   const adjusting=!fresh&&lastRead&&field.value.endsWith(lastRead);
-   let before=adjusting?field.value.slice(0,-lastRead.length):'';
-   const typed=field.value.trim();
-   // Ask whenever the box holds something other than the untouched last reading.
-   if(!adjusting&&typed){
-    if(field.value!==lastRead){
-     status.textContent='Text read. Choose what to do with it.';
-     const way=await askText(key);
-     if(mine!==version)return;
-     if(!way){status.textContent='Your text was kept.';return}
-     if(way==='both')before=field.value;
-    }else if(append)before=field.value;
-   }
-   before=before.trimEnd();
-   const base=before?before+gap:'',added=text.slice(0,Math.max(0,max-base.length)),cut=added.length<text.length;
+   const added=text.slice(0,Math.max(0,max-head.length-before.length-after.length-tail.length)),cut=added.length<text.length;
    if(!added){status.textContent='The box is full, so nothing was added.';return}
-   field.value=base+added;lastRead=added;fresh=false;changed();
-   field.scrollTop=field.scrollHeight;
-   status.textContent=cut?'Text added but shortened to fit. Please check it.':'Text added. Check and edit it above.';
+   field.value=head+before+added+after+tail;
+   lastAt=head.length+before.length;lastRead=added;fresh=false;
+   field.setSelectionRange(lastAt+added.length,lastAt+added.length);changed();
+   status.textContent=cut?'Text added but shortened to fit. Please check it.':'Text added at your cursor. Check it above.';
   }catch(error){
    console.error(error);
    if(mine===version)status.textContent=error?.message||'Could not read this image.';
@@ -485,5 +498,5 @@ function setup(part,{busy,toast,keep,changed,append}){
    else if(mine===version)busy.delete(key);
   }
  }
- return {setImage};
+ return {setImage,off,restorePicture:()=>press(true)};
 }
