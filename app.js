@@ -34,16 +34,14 @@ let notes=[], shutNotes=null;
 const noteName=x=>esc(x.title||'Untitled');
 const noteOptions=()=>{const files=notes.filter(x=>x.folder),list=notes.filter(x=>!x.folder&&x.created),opts=a=>a.map(x=>`<option value="${x.id}">${noteName(x)}</option>`).join('');
  return '<option value="">🔗 Link a note…</option>'+opts(list.filter(x=>!files.some(f=>f.id===x.folderId)))+files.map(f=>`<optgroup label="${noteName(f)}">${opts(list.filter(x=>x.folderId===f.id))}</optgroup>`).join('')};
-const noteText=n=>`${n.title||''} ${String(n.html||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ')}`;
 const autoNoteMatch=(x,n)=>{
- const hay=`${x.title||''} ${(x.points||[]).join(' ')}`.toLocaleLowerCase();
- const title=(n.title||'').trim();
- if(title.length>=3&&new RegExp(`(^|[^\\p{L}\\p{N}])${title.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&').replace(/\s+/g,'\\s+')}(?=$|[^\\p{L}\\p{N}])`,'iu').test(hay))return true;
- const stop=new Set('about after again also among and any are been being between both came can come could each from have here into just like made make many more most much must near only other over same some such than that their them then there these they this those through under until very was were what when where which while will with would your'.split(' '));
- const terms=noteText(n).toLocaleLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'’-]{4,}/gu)||[];
- return [...new Set(terms)].some(t=>!stop.has(t)&&new RegExp(`(^|[^\\p{L}\\p{N}])${t.replace(/[.*+?^${}()|[\\]\\]/g,'\\$&')}(?=$|[^\\p{L}\\p{N}])`,'iu').test(hay));
+ const words=text=>new Set((String(text||'').normalize('NFKC').toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu)||[]));
+ const content=words(`${x.title||''} ${(x.points||[]).join(' ')}`),heading=words(n.title||'');
+ const stop=new Set('a about after again also an and any are as at be been being between both but by can come could did do does for from had has have he her here him his how i if in into is it its just may me more most must my new no nor not of on one or our out over own per so some such than that the their them then there these they this those to too under up us was we were what when where which while who why will with would you your'.split(' '));
+ return [...heading].some(term=>!stop.has(term)&&term.length>=2&&content.has(term));
 };
-const noteLinks=x=>{const explicit=new Set(x.notes||[]),linked=notes.filter(n=>n.created&&!n.folder&&(explicit.has(n.id)||autoNoteMatch(x,n)));return `<div class="note-links" data-note-topic="${esc(x.title||'')}">${linked.map(n=>`<span><button type="button" data-note="${n.id}">📓 ${noteName(n)}${explicit.has(n.id)?'':' · matched'}</button>${explicit.has(n.id)?`<button type="button" data-unlink="${n.id}" aria-label="Unlink ${noteName(n)}">✕</button>`:''}</span>`).join('')}<select data-link aria-label="Link a note to this topic">${noteOptions()}</select></div>`};
+const topicChips=x=>{try{return atlasChips(x)}catch(e){console.error(e);toast('Tags could not be shown: '+e.message);return ''}};
+const noteTags=x=>{const explicit=new Set(x.notes||[]),linked=notes.filter(n=>n.created&&!n.folder&&(explicit.has(n.id)||autoNoteMatch(x,n)));return `<div class="topic-note-tags" data-note-topic="${esc(x.title||'')}">${linked.map(n=>`<span class="note-related${explicit.has(n.id)?' manually-linked':''}"><button type="button" data-note="${n.id}">📓 ${noteName(n)}</button>${explicit.has(n.id)?`<button type="button" data-unlink="${n.id}" aria-label="Unlink ${noteName(n)}">Remove</button>`:'<small>Matched</small>'}</span>`).join('')}<select class="topic-note-select" data-link aria-label="Link a note to this topic">${noteOptions()}</select></div>`};
 const closeNotes=()=>{shutNotes?.();shutNotes=null;document.querySelector('.note-dock')?.remove();document.body.classList.remove('notes-open')};
 function openNotes(open){
  closeNotes();
@@ -60,7 +58,7 @@ A.onAuthStateChanged(auth,u=>{
   if(u&&u.email!==OWNER_EMAIL){A.signOut(auth);return toast('This app is private.')}
  nav.hidden=!u;
  if(u)autoUpdate();
- if(u)D.onSnapshot(col('notes'),s=>{notes=s.docs.map(d=>d.data());document.querySelectorAll('[data-link]').forEach(e=>e.innerHTML=noteOptions());document.querySelectorAll('.note-links[data-note-topic]').forEach(el=>{const title=el.dataset.noteTopic,x=days.flatMap(d=>d.items).find(i=>i.title===title);if(x)el.outerHTML=noteLinks(x)})},e=>console.info(e));
+ if(u)D.onSnapshot(col('notes'),s=>{notes=s.docs.map(d=>d.data());document.querySelectorAll('[data-link]').forEach(e=>e.innerHTML=noteOptions());document.querySelectorAll('.topic-note-tags[data-note-topic]').forEach(el=>{const title=el.dataset.noteTopic,x=days.flatMap(d=>d.items).find(i=>i.title===title);if(x)el.outerHTML=noteTags(x)})},e=>console.info(e));
  else closeNotes();
  if(!u){show(`<section class="welcome"><div class="welcome-copy"><span class="eyebrow">Your personal study desk</span><h1>Make current affairs easier to revisit.</h1><p>Keep each day’s notes in one calm, searchable library. Sign in to open your study space.</p><button id="in" class="primary">Continue with Google</button></div><div class="welcome-action"><img src="icon-192.png" alt="CA Library"></div></section>`);
   $('#in').onclick=()=>A.signInWithPopup(auth,new A.GoogleAuthProvider()).catch(e=>toast(e.message));return}
@@ -170,24 +168,15 @@ function renderTopicImage(container,image,d,index){
 }
 let flip=()=>{};
 addEventListener('keydown',e=>{if(view==='read'&&!e.target.closest('input,textarea,.note-dock')){if(e.key==='ArrowRight')flip(1);if(e.key==='ArrowLeft')flip(-1)}});
-function fit(el){
- if(el.classList.contains('editing'))return;
- el.style.fontSize='';
- let size=19;el.style.fontSize=size+'px';
- for(;el.scrollHeight>el.clientHeight+1&&size>13;)el.style.fontSize=(size-=.5)+'px';
-}
 function read(d,start=0){view='read';document.body.classList.remove('topic-editing');document.body.classList.remove('home-screen','add-screen','ca-mode');document.body.classList.add('reading');app.scrollTop=0;
  const last=d.items.length;let editingTopic=false,arranging=false;record({v:'read',date:d.date,topic:Math.min(Math.max(0,start),last)});
  const page=n=>n===0
   ?`<span class="eyebrow">${fullDate(d.date)}</span><h1>Daily edition</h1><p>Contents · ${last} topics</p>${last>1?`<div class="arrange-bar"><button type="button" data-arrange>${arranging?'✓ Done arranging':'⇅ Arrange order'}</button></div>`:''}${arranging?`<ol class="arrange">${d.items.map((x,i)=>`<li><select data-pos="${i}" aria-label="Position of ${esc(x.title)}">${d.items.map((_,k)=>`<option value="${k}"${k===i?' selected':''}>${k+1}</option>`).join('')}</select><span>${esc(x.title)}</span><button type="button" data-move="${i},-1" aria-label="Move up"${i?'':' disabled'}>▲</button><button type="button" data-move="${i},1" aria-label="Move down"${i<last-1?'':' disabled'}>▼</button></li>`).join('')}</ol>`:`<ol class="contents">${d.items.map((x,i)=>`<li><button data-p="${i+1}"${headlineOnly(x)?' class="bare"':''}>${String(i+1).padStart(2,'0')} &nbsp; ${esc(x.title)}${x.notes?.length?' 📓':''}${headlineOnly(x)?' <span class="bare-tag">Headline only</span>':''}</button></li>`).join('')}</ol>`}`
-  :`<span class="eyebrow">Topic ${n} of ${last}</span><h1>${esc(d.items[n-1].title)}</h1><figure class="topic-visual" data-date="${d.date}" data-topic="${n-1}"><div class="image-loading"><span class="image-pulse"></span><span>Finding a related image…</span></div></figure>${points(d.items[n-1],true)}${chips(d.items[n-1])}${noteLinks(d.items[n-1])}<details class="add-point"><summary>＋ Add my own point</summary><form class="point-form"><label for="personal-point">Add information you want to remember</label><textarea id="personal-point" maxlength="1200" placeholder="Write your note for this topic…" required></textarea><div class="point-actions"><small>Saved with this topic in your library.</small><button class="primary" type="submit">Save point</button></div></form></details><footer class="page-footer"><span>${fullDate(d.date)}</span><span>${n} / ${last}</span></footer>`;
+  :`<div class="topic-kicker"><span class="eyebrow">Topic ${n} of ${last}</span>${noteTags(d.items[n-1])}</div><h1>${esc(d.items[n-1].title)}</h1><div class="topic-layout"><aside class="topic-aside"><figure class="topic-visual" data-date="${d.date}" data-topic="${n-1}"><div class="image-loading"><span class="image-pulse"></span><span>Finding a related image…</span></div></figure>${topicChips(d.items[n-1])}</aside><div class="topic-content">${points(d.items[n-1],true)}<details class="add-point"><summary>＋ Add my own point</summary><form class="point-form"><label for="personal-point">Add information you want to remember</label><textarea id="personal-point" maxlength="1200" placeholder="Write your note for this topic…" required></textarea><div class="point-actions"><small>Saved with this topic in your library.</small><button class="primary" type="submit">Save point</button></div></form></details></div></div><footer class="page-footer"><span>${fullDate(d.date)}</span><span>${n} / ${last}</span></footer>`;
  // A fault in tagging must never stop a news page from opening
- const chips=x=>{try{return atlasChips(x)}catch(e){console.error(e);toast('Tags could not be shown: '+e.message);return ''}};
  const sheet=n=>{const el=document.createElement('article');el.className='page';if(editingTopic&&n>0){el.classList.add('editing');openEditor(el,n-1);return el}try{el.innerHTML=page(n)}catch(e){console.error(e);el.innerHTML=`<h1>This page could not be opened</h1><p>${esc(e.message)}</p>`;return el}if(n===0)el.classList.add('toc-page');if(n>0)loadTopicImage(d,n-1,el.querySelector('.topic-visual'));return el};
- show(`<div class="reader-top"><div><div class="reader-title">${fullDate(d.date)}</div><div class="reader-count">${last} topics in this edition</div></div><div class="reader-tools"><button class="secondary" id="back">← Library</button><button class="secondary" id="notes-btn">📓 Notes</button><button class="secondary" id="edit-topic">Edit contents</button><button class="secondary" id="bookmark">☆ Save topic</button><button class="secondary" id="del-topic">Delete topic</button><button class="quiet" id="del">Delete edition</button></div></div><div class="book"></div><div class="reader-controls"><button class="secondary" id="prev">← Previous</button><button class="quiet" id="toc">Contents</button><button class="primary" id="nxt">Next topic →</button></div><div class="reader-progress"><i></i></div>`);
+ show(`<div class="reader-top"><div class="reader-heading"><div class="reader-title">${fullDate(d.date)}</div><div class="reader-count">${last} topics · Daily edition</div></div><div class="reader-tools"><button class="secondary reader-back" id="back">← Library</button><button class="secondary" id="notes-btn">📓 Notes</button><button class="secondary" id="edit-topic">Edit topic</button><button class="primary reader-save" id="bookmark">☆ Save topic</button><details class="reader-more"><summary>More</summary><div><button type="button" id="del-topic">Delete topic</button><button type="button" id="del">Delete edition</button></div></details></div></div><div class="book"></div><div class="reader-controls"><button class="secondary" id="prev">← Previous</button><button class="quiet" id="toc">Contents</button><button class="primary" id="nxt">Next topic →</button></div><div class="reader-progress"><i></i></div>`);
  const book=$('.book');let n=Math.min(Math.max(0,start),last),finishTurn=null;book.append(sheet(n));
- const refit=()=>book.querySelectorAll(':scope>.page').forEach(fit);
- new ResizeObserver(refit).observe(book);new MutationObserver(refit).observe(book,{childList:true,subtree:true});book.addEventListener('toggle',refit,true);refit();document.fonts.ready.then(refit);
  const backFromEdit=()=>{if(confirm('Discard your changes?'))stopEditing(true);else openLayer(backFromEdit)};
  const stopEditing=fromBack=>{if(fromBack!==true)closeLayer();editingTopic=false;document.body.classList.remove('topic-editing');book.replaceChildren(sheet(n))};
  const openEditor=(el,at)=>topicEditor(el,{title:d.items[at].title,points:d.items[at].points||[],toast,cancel:stopEditing,save:async(title,points,shot)=>{
@@ -222,7 +211,7 @@ function read(d,start=0){view='read';document.body.classList.remove('topic-editi
  const go2=to=>{
   if(editingTopic||to<0||to>last||to===n)return;
   finishTurn?.();
-  const fwd=to>n,old=book.querySelector(':scope>.page'),el=sheet(to);n=to;topicShown(n);mark();book.append(el);fit(el);
+  const fwd=to>n,old=book.querySelector(':scope>.page'),el=sheet(to);n=to;topicShown(n);mark();book.append(el);
   if(matchMedia('(prefers-reduced-motion:reduce)').matches){old.remove();return}
   finishTurn=curl(book,fwd?old:el,fwd,()=>{old.remove();finishTurn=null});
  };
