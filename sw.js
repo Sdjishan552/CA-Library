@@ -1,5 +1,5 @@
 // Deletes old caches, loads fresh files when online, keeps a copy for offline
-const CACHE = 'ca-68';
+const CACHE = 'ca-69';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys()
