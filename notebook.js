@@ -4,6 +4,7 @@ import {ALL} from './whoswho.js';
 import {load} from './booster.js';
 import {openLayer,closeLayer} from './back.js';
 import {curl} from './page-turn.js';
+import {prepare,store,remove,viewer,sizeText} from './attachments.js';
 
 // ---- Tagging: rivers, parks, dams, people and the bodies they head ----
 const ALIAS={Ganga:['Ganges'],Kaveri:['Cauvery'],Satluj:['Sutlej'],'Bhagirathi-Hooghly':['Hooghly'],Tapi:['Tapti']};
@@ -149,7 +150,20 @@ const CSS=`.nb{max-width:1100px;margin:0 auto}.nb button{font-family:inherit}
 .nb-edit{min-height:45vh;outline:none}.nb-edit:empty::before{content:attr(data-hint);color:#9aa0bd}
 .nb-photo{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}.nb-photo img{max-height:120px;max-width:100%;border-radius:10px;border:1px solid var(--line)}
 .nb-status{margin-left:auto;font-size:.8rem;color:var(--mute)}
-@media(max-width:799px){.nb-index{grid-template-columns:1fr 1fr;gap:8px}.nb-box{padding:10px;min-height:150px}.nb-tools{flex-wrap:nowrap;overflow-x:auto;top:-8px}.nb-tools>*{flex:none}.nb-pic{float:none;display:block;width:100%;margin:0 0 12px}}`;
+.nb-files{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.nb-file{display:inline-flex;max-width:100%}.nb-file button{padding:5px 11px;font-size:.84rem;background:#fff;overflow-wrap:anywhere;text-align:left}
+.nb-file button:first-child{border-radius:9px 0 0 9px}.nb-file button+button{border-radius:0 9px 9px 0;border-left:0;color:#a43e38}
+.nb-busy{font-size:.84rem;font-weight:600;color:var(--accent)}
+.nb.split{max-width:none;height:100%;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:12px}
+.nb.split .nb-left{min-height:0;overflow:auto}.nb.split .nb-tools{top:0}.nb.split .nb-pic{width:45%}.nb.split .page{padding:18px 20px}
+.nb-side{display:flex;flex-direction:column;min-width:0;min-height:0;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.nb-file-bar{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line);background:var(--tint)}
+.nb-file-bar strong{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.88rem;color:var(--ink)}
+.nb-file-bar button{padding:3px 10px;font-size:.82rem}
+.nb-doc{flex:1;min-height:0;overflow:auto;padding:10px;background:#e9edf0}
+.nb-sheet{margin:0 auto 10px;background:#fff;box-shadow:0 2px 10px rgba(20,33,61,.15)}.nb-sheet canvas{display:block;width:100%}
+.nb-word section.docx{width:auto!important;min-height:0!important;margin:0 0 10px;padding:20px!important;background:#fff;box-shadow:0 2px 10px rgba(20,33,61,.15);overflow-wrap:anywhere}.nb-word img{max-width:100%}
+@media(max-width:799px){.nb.split{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:8px}.nb-index{grid-template-columns:1fr 1fr;gap:8px}.nb-box{padding:10px;min-height:150px}.nb-tools{flex-wrap:nowrap;overflow-x:auto;top:-8px}.nb-tools>*{flex:none}.nb-pic{float:none;display:block;width:100%;margin:0 0 12px}}`;
 
 const HIGHLIGHT=[['#fff176','Yellow'],['#b9f6ca','Green'],['#b3e5fc','Blue'],['#ffcdd2','Pink']];
 const INK=[['#14213d','Black'],['#c0392b','Red'],['#1668d6','Blue'],['#0f7a58','Green']];
@@ -164,12 +178,13 @@ let chapters=null,listening=false,draw=()=>{},openId=null,flush=()=>{};
 addEventListener('pagehide',()=>flush());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 
-// ctx: {esc, D, col (the notes collection), toast, jump(tag)}
+// ctx: {esc, D, col (the notes collection), files (the attachments collection), toast, jump(tag)}
 export function notebookView(app,ctx){
- const {esc,D,col,toast,jump}=ctx;
+ const {esc,D,col,files,toast,jump}=ctx;
  flush();
- app.innerHTML=`<style>${CSS}</style><div class="nb"></div>`;
- const box=app.querySelector('.nb'),$=s=>box.querySelector(s);
+ app.innerHTML=`<style>${CSS}</style><div class="nb"><div class="nb-left"></div><aside class="nb-side" aria-label="Attached file" hidden></aside></div>`;
+ // box holds your writing; the side panel holds an opened file
+ const root=app.querySelector('.nb'),box=root.querySelector('.nb-left'),side=root.querySelector('.nb-side'),$=s=>box.querySelector(s);
  const list=terms();
  let layered=false,screen='index',find='';
  const ref=id=>D.doc(col(),id);
@@ -178,11 +193,51 @@ export function notebookView(app,ctx){
  const sorted=a=>a.sort((x,y)=>x.created-y.created);
  const failed=e=>{console.error(e);toast(e.code==='permission-denied'?'The database refused the notebook. Add a rule for "notes" in Firestore.':'Could not save the notebook: '+e.message)};
 
+ let stopViewer=null,openFile=null,busyNote='';
+ const closeFile=()=>{stopViewer?.();stopViewer=openFile=null;side.hidden=true;side.textContent='';root.classList.remove('split')};
+ const showFile=f=>{closeFile();openFile=f.id;side.hidden=false;root.classList.add('split');app.scrollTop=0;stopViewer=viewer(side,fileCtx,f,closeFile)};
+ const fileCtx={D,files,failed:e=>{console.error(e);toast(e.code==='permission-denied'?'The database refused the file. Add a rule for "files" in Firestore.':'Could not save the file: '+e.message)}};
+ // The list of attached files under a chapter, with open, remove and attach
+ function fileStrip(host,c){
+  const list=(byId(c.id)||c).files||[];
+  host.innerHTML=list.map(f=>`<span class="nb-file"><button type="button" data-file="${f.id}">${f.type==='pdf'?'📕':'📘'} ${esc(f.name)} <small>${sizeText(f.size)}${f.original>f.size*1.05?`, was ${sizeText(f.original)}`:''}</small></button><button type="button" data-drop="${f.id}" aria-label="Remove ${esc(f.name)}">✕</button></span>`).join('')+(busyNote?`<span class="nb-busy" role="status">${esc(busyNote)}</span>`:`<label class="ca-file">📎 Attach PDF or Word<input type="file" accept=".pdf,.docx" multiple></label>`);
+ }
+ const redrawStrip=()=>{const host=$('.nb-files');const c=host&&byId(openId);if(c)fileStrip(host,c)};
+ const saveFiles=(c,list)=>{
+  const latest=byId(c.id);if(latest)latest.files=list;c.files=list;
+  D.setDoc(ref(c.id),{files:list,updated:Date.now()},{merge:true}).catch(failed);
+ };
+ async function attach(c,chosen){
+  for(const file of chosen){
+   try{
+    const {record,stored}=await prepare(file,m=>{busyNote=m;redrawStrip()});
+    if(!byId(c.id))throw Error('The chapter was deleted, so the file was not attached.');
+    store(fileCtx,record,stored);
+    saveFiles(c,[...(byId(c.id).files||[]),record]);
+    toast(`Attached ${file.name}: ${sizeText(record.original)} → ${sizeText(record.size)}`);
+   }catch(e){console.error(e);toast(e.message)}
+  }
+  busyNote='';redrawStrip();
+ }
+ // ready() makes sure the chapter is saved before a file is added to it
+ function wireFiles(host,c,ready){
+  fileStrip(host,c);
+  host.onchange=e=>{if(busyNote||!e.target.files.length)return;const chosen=[...e.target.files];ready();busyNote='Reading the file…';attach(c,chosen);redrawStrip()};
+  host.onclick=e=>{
+   const list=(byId(c.id)||c).files||[];
+   const open=e.target.closest('[data-file]');if(open){const f=list.find(f=>f.id===open.dataset.file);if(f)showFile(f);return}
+   const drop=e.target.closest('[data-drop]');if(!drop)return;
+   const f=list.find(f=>f.id===drop.dataset.drop);if(!f||!confirm(`Remove “${f.name}” from this chapter?`))return;
+   if(openFile===f.id)closeFile();
+   saveFiles(c,list.filter(x=>x!==f));remove(fileCtx,f);fileStrip(host,c);
+  };
+ }
+
  const enter=()=>{if(!layered){layered=true;openLayer(()=>{layered=false;openId=null;index()})}};
  const toIndex=()=>{openId=null;if(layered){layered=false;closeLayer()}index()};
 
  function index(){
-  flush();screen='index';app.scrollTop=0;
+  flush();closeFile();screen='index';app.scrollTop=0;
   box.innerHTML=`<header class="d-head"><div><h1>My notebook</h1><p>Your own chapters. Names in your lists are tagged automatically.</p></div></header>
   <input type="search" class="field nb-search" placeholder="Search chapters, names, topics" value="${esc(find)}" aria-label="Search chapters"><div class="nb-index"></div>`;
   const grid=$('.nb-index');
@@ -192,7 +247,7 @@ export function notebookView(app,ctx){
    const cards=chapters.map(c=>{
     const text=textOf(c.html),tags=unique(matches(c.title+' . '+text,list));
     if(f&&!`${c.title} ${text} ${tags.map(t=>t.label).join(' ')}`.toLowerCase().includes(f))return '';
-    return `<button class="nb-box" data-open="${c.id}"><small>Chapter ${number(c)}</small><strong>${esc(c.title||'Untitled')}</strong><span class="nb-date">${written(c)}</span>${c.image?`<img src="${esc(c.image)}" alt="">`:''}<p>${esc(text.slice(0,200))}</p>${tags.length?`<span class="nb-chips">${tags.slice(0,3).map(t=>`<span>${esc(t.label.split(/[,:]/)[0])}</span>`).join('')}${tags.length>3?`<span>+${tags.length-3}</span>`:''}</span>`:''}</button>`;
+    return `<button class="nb-box" data-open="${c.id}"><small>Chapter ${number(c)}</small><strong>${esc(c.title||'Untitled')}</strong><span class="nb-date">${written(c)}</span>${c.image?`<img src="${esc(c.image)}" alt="">`:''}<p>${esc(text.slice(0,200))}</p>${c.files?.length?`<span class="nb-date">📎 ${c.files.length} ${c.files.length===1?'file':'files'}</span>`:''}${tags.length?`<span class="nb-chips">${tags.slice(0,3).map(t=>`<span>${esc(t.label.split(/[,:]/)[0])}</span>`).join('')}${tags.length>3?`<span>+${tags.length-3}</span>`:''}</span>`:''}</button>`;
    }).join('');
    grid.innerHTML=cards+(f?'':'<button class="nb-box nb-new" data-new><b>＋</b>New chapter</button>')||'<p>No chapter matches.</p>';
   };
@@ -216,18 +271,19 @@ export function notebookView(app,ctx){
  function read(id){
   flush();const c=byId(id);if(!c)return toIndex();
   screen='read';openId=id;app.scrollTop=0;
-  box.innerHTML=`<div class="nb-bar"><button data-a="index">← Index</button><button class="primary" data-a="edit">Edit</button><button data-a="del">Delete</button><span class="nb-gap"></span><button data-a="prev">‹ Previous</button><button data-a="next">Next ›</button></div><div class="book"></div>`;
+  box.innerHTML=`<div class="nb-bar"><button data-a="index">← Index</button><button class="primary" data-a="edit">Edit</button><button data-a="del">Delete</button><span class="nb-gap"></span><button data-a="prev">‹ Previous</button><button data-a="next">Next ›</button></div><div class="nb-files"></div><div class="book"></div>`;
   const book=$('.book');book.append(page(c));
   let current=c,finish=null;
+  const strip=()=>wireFiles($('.nb-files'),current,()=>{});
   const mark=()=>{$('[data-a=prev]').disabled=number(current)===1;$('[data-a=next]').disabled=number(current)===chapters.length};
   const turn=step=>{
    finish?.();
    const to=chapters[chapters.findIndex(x=>x.id===current.id)+step];if(!to)return;
-   const old=book.querySelector(':scope>.page'),el=page(to),fwd=step>0;current=to;openId=to.id;mark();book.append(el);
+   const old=book.querySelector(':scope>.page'),el=page(to),fwd=step>0;current=to;openId=to.id;closeFile();strip();mark();book.append(el);
    if(matchMedia('(prefers-reduced-motion:reduce)').matches)return old.remove();
    finish=curl(book,fwd?old:el,fwd,()=>{old.remove();finish=null});
   };
-  mark();
+  mark();strip();
   box.querySelector('.nb-bar').onclick=e=>{
    const a=e.target.closest('button')?.dataset.a;if(!a)return;
    if(a==='index')toIndex();
@@ -235,6 +291,7 @@ export function notebookView(app,ctx){
    if(a==='prev')turn(-1);
    if(a==='next')turn(1);
    if(a==='del'&&confirm(`Delete the chapter “${current.title||'Untitled'}”?`)){
+    (current.files||[]).forEach(f=>remove(fileCtx,f));
     D.deleteDoc(ref(current.id)).catch(failed);chapters=chapters.filter(x=>x.id!==current.id);toast('Chapter deleted.');toIndex();
    }
   };
@@ -242,7 +299,7 @@ export function notebookView(app,ctx){
   let x0,y0;book.ontouchstart=e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY};
   book.ontouchend=e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;if(Math.abs(dx)>70&&Math.abs(dx)>Math.abs(dy)*1.8)turn(dx<0?1:-1)};
   // Data arriving from another device redraws the open page
-  draw=()=>{const now=byId(openId);if(now&&JSON.stringify(now)!==JSON.stringify(current)){current=now;book.replaceChildren(page(now));mark()}};
+  draw=()=>{const now=byId(openId);if(now&&JSON.stringify(now)!==JSON.stringify(current)){current=now;book.replaceChildren(page(now));strip();mark()}};
  }
 
  function edit(chapter,isNew){
@@ -251,14 +308,14 @@ export function notebookView(app,ctx){
   box.innerHTML=`<div class="nb-bar"><button data-a="done" class="primary">✓ Done</button><button data-a="index">← Index</button><span class="nb-status" role="status">${isNew?'Saves as you type':'Saved'}</span></div>
   <div class="nb-tools" role="toolbar" aria-label="Formatting">${TOOLS.map(t=>t?`<button type="button" data-cmd="${t[0]}" title="${t[2]}" aria-label="${t[2]}"${t[3]?` class="sw" style="${t[3]}"`:''}>${t[1]}</button>`:'<i class="sep"></i>').join('')}</div>
   <article class="page"><input class="field nb-title" maxlength="200" placeholder="Chapter title" aria-label="Chapter title" value="${esc(c.title)}">
-  <div class="nb-photo"></div><div class="nb-body nb-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Chapter text" data-hint="Start writing… for example about IRDAI, DRDO or the Kumbh Mela."></div>
+  <div class="nb-photo"></div><div class="nb-files"></div><div class="nb-body nb-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Chapter text" data-hint="Start writing… for example about IRDAI, DRDO or the Kumbh Mela."></div>
   <div class="nb-tagged"><small>Tags found as you write</small><div class="nb-chips"></div></div></article>`;
   const title=$('.nb-title'),body=$('.nb-edit'),photo=$('.nb-photo'),status=$('.nb-status'),tools=$('.nb-tools');
   body.innerHTML=clean(c.html);
   let timer=0,dirty=false,created=!isNew,tagTimer=0,warned=false;
 
   const write=fields=>{
-   c.updated=Date.now();
+   c.updated=Date.now();c.files=byId(c.id)?.files||c.files;
    const data={id:c.id,title:c.title,html:c.html,created:c.created,updated:c.updated,...fields};
    if(!created)data.image=c.image;
    created=true;
@@ -293,6 +350,7 @@ export function notebookView(app,ctx){
    catch(e){console.error(e);toast(e.message);status.textContent=''}
   };
   picture();tags();
+  wireFiles($('.nb-files'),c,()=>{c.title=title.value.trim();c.html=clean(body.innerHTML);clearTimeout(timer);dirty=false;write();status.textContent='Saved'});
 
   const run=(cmd,value)=>{body.focus();document.execCommand('styleWithCSS',false,true);document.execCommand(cmd,false,value)};
   document.execCommand('defaultParagraphSeparator',false,'div');
