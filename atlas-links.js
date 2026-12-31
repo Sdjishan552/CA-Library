@@ -5,11 +5,14 @@ import {load} from './booster.js';
 const COMMON=/^(Singh|Kumar|Yadav|Shah|Sharma|Gupta|Ram|Das|Patel|Reddy|Roy|Khan|Jain|Ali|Joshi|Mishra)$/;
 const TITLE='PM|CM|President|Prime Minister|Chief Minister|Minister|Governor|Chairman|Chairperson|Justice|General|Admiral|Speaker|Secretary-General';
 // Full name, the name without initials, or a title beside a distinctive surname
+// Makes a name safe to search for, whatever brackets or symbols it contains
+const safe=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 function named(text,name){
+ if(!name||/^vacant/i.test(name))return false;
  const plain=name.replace(/\b[A-Z]\.\s*/g,'').trim(),last=plain.split(' ').pop();
- const forms=[name];if(plain.includes(' '))forms.push(plain);
- if(!COMMON.test(last))forms.push(`(?:${TITLE})\\s+${last}`);
- return forms.some(f=>new RegExp(`\\b${f.replace(/\./g,'\\.')}(?![\\w])`,'i').test(text));
+ const forms=[safe(name)];if(plain.includes(' '))forms.push(safe(plain));
+ if(!COMMON.test(last))forms.push(`(?:${TITLE})\\s+${safe(last)}`);
+ return forms.some(f=>new RegExp(`\\b${f}(?![\\w])`,'i').test(text));
 }
 function people(text){
  const d=load(),list=[...ALL.map(p=>[p.name,p.post]),...[['cm','Chief Minister'],['gov','Governor']].flatMap(([t,role])=>Object.entries(d[t]).map(([st,p])=>[p.name,`${role}, ${st}`]))];
