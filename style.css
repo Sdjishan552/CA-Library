@@ -605,3 +605,15 @@ body.topic-editing .book{margin:0}
 .bare-tag,.line span.bare-tag,.line .bare-tag{display:inline-block;margin-left:6px;padding:0 7px;border:1px solid #efd088;border-radius:99px;background:#fff;color:#8a5a00;font-size:.68em;font-style:normal;font-weight:700;line-height:1.6;vertical-align:middle;white-space:nowrap}
 
 .d-stats{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}@media(max-width:799px){.d-stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* Arrange the order of saved news. */
+.arrange-bar{margin-bottom:8px}.arrange-bar button{padding:5px 14px;font-size:.88rem}
+.arrange{list-style:none;padding:0;margin:0}
+.arrange li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #eceef5}
+.arrange span{flex:1;min-width:0;line-height:1.4}
+.arrange select{flex:none;width:76px;min-height:36px;padding:4px 30px 4px 10px;background-position:right 8px center}
+.arrange button{flex:none;width:38px;height:36px;padding:0}
+/* Your own picture on a news page. */
+.frame.own img{cursor:zoom-in}
+.picture-view{max-width:96vw;max-height:94vh;padding:8px;border:0;border-radius:12px;cursor:zoom-out}
+.picture-view img{display:block;max-width:92vw;max-height:88vh}
