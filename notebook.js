@@ -1,4 +1,4 @@
-// My Notebook: a book of your own chapters, with formatting, one picture each and automatic tags.
+// My Notebook: a book of your own notes, with formatting, one picture each and automatic tags.
 import D from './atlas-info.js';
 import {ALL} from './whoswho.js';
 import {load} from './booster.js';
@@ -97,20 +97,18 @@ const textOf=html=>{const d=new DOMParser().parseFromString(String(html||'').rep
 const dateOf=t=>new Date(t).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});
 const written=c=>`Written ${dateOf(c.created)}${c.updated&&dateOf(c.updated)!==dateOf(c.created)?` · edited ${dateOf(c.updated)}`:''}`;
 
-// Shrinks a picture so the chapter stays within the database's size limit
-async function shrink(file){
- const url=URL.createObjectURL(file),img=new Image();
- try{
-  await new Promise((ok,no)=>{img.onload=ok;img.onerror=()=>no(Error('This image could not be opened.'));img.src=url});
-  for(const [side,q] of [[1400,.85],[1200,.75],[900,.7],[700,.6]]){
-   const k=Math.min(1,side/img.naturalWidth,side/img.naturalHeight),c=document.createElement('canvas');
-   c.width=Math.max(1,Math.round(img.naturalWidth*k));c.height=Math.max(1,Math.round(img.naturalHeight*k));
-   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
-   const data=c.toDataURL('image/jpeg',q);
-   if(data.length<450000)return data;
-  }
-  throw Error('This picture is too large. Choose a smaller one.');
- }finally{URL.revokeObjectURL(url)}
+// Turns a pasted link into the address of the picture itself
+async function pictureAddress(link){
+ const u=new URL(link),inside=u.searchParams.get('imgurl'); // Google Images result
+ if(inside)return inside;
+ if(!/(^|\.)(wikipedia|wikimedia)\.org$/.test(u.hostname)||u.hostname==='upload.wikimedia.org')return link;
+ const full=decodeURIComponent(u.pathname+u.hash),file=full.match(/File:([^?#]+)/)?.[1],title=file?'File:'+file:full.match(/\/wiki\/([^#]+)/)?.[1];
+ if(!title)return link;
+ const q=new URLSearchParams({action:'query',format:'json',formatversion:'2',origin:'*',redirects:'1',titles:title,...(file?{prop:'imageinfo',iiprop:'url',iiurlwidth:'1000'}:{prop:'pageimages',piprop:'thumbnail',pithumbsize:'1000'})});
+ const page=(await (await fetch(`https://${u.hostname.replace('.m.','.')}/w/api.php?${q}`,{signal:AbortSignal.timeout(15000)})).json()).query?.pages?.[0];
+ const found=page?.imageinfo?.[0]?.thumburl||page?.thumbnail?.source;
+ if(!found)throw Error('No picture found on that page.');
+ return found;
 }
 
 const CSS=`.nb{max-width:1100px;margin:0 auto}.nb button{font-family:inherit}
@@ -174,7 +172,7 @@ const TOOLS=[['undo','↶','Undo'],['redo','↷','Redo'],0,['bold','<b>B</b>','B
  ['insertUnorderedList','•≡','Bullet list'],['insertOrderedList','1.','Numbered list'],['outdent','⇤','Move left'],['indent','⇥','Move right'],['justifyLeft','⯇','Align left'],['justifyCenter','≡','Centre'],['justifyRight','⯈','Align right'],0,
  ['formatBlock:blockquote','❝','Quote box'],['table','▦','Insert table'],['insertHorizontalRule','―','Divider line'],['removeFormat','Tx','Clear formatting']];
 
-let chapters=null,listening=false,draw=()=>{},openId=null,flush=()=>{};
+let folders=[],notes=null,listening=false,draw=()=>{},openId=null,flush=()=>{};
 addEventListener('pagehide',()=>flush());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 
@@ -186,10 +184,12 @@ export function notebookView(app,ctx){
  // box holds your writing; the side panel holds an opened file
  const root=app.querySelector('.nb'),box=root.querySelector('.nb-left'),side=root.querySelector('.nb-side'),$=s=>box.querySelector(s);
  const list=terms();
- let layered=false,screen='index',find='';
+ let layered=false,screen='index',find='',folder='';
+ const inFolder=c=>folders.some(f=>f.id===c.folderId)?c.folderId:'';
+ const siblings=c=>notes.filter(x=>inFolder(x)===inFolder(c));
  const ref=id=>D.doc(col(),id);
- const byId=id=>(chapters||[]).find(c=>c.id===id);
- const number=c=>chapters.indexOf(c)+1;
+ const byId=id=>(notes||[]).find(c=>c.id===id);
+ const number=c=>siblings(c).findIndex(x=>x.id===c.id)+1;
  const sorted=a=>a.sort((x,y)=>x.created-y.created);
  const failed=e=>{console.error(e);toast(e.code==='permission-denied'?'The database refused the notebook. Add a rule for "notes" in Firestore.':'Could not save the notebook: '+e.message)};
 
@@ -197,7 +197,7 @@ export function notebookView(app,ctx){
  const closeFile=()=>{stopViewer?.();stopViewer=openFile=null;side.hidden=true;side.textContent='';root.classList.remove('split')};
  const showFile=f=>{closeFile();openFile=f.id;side.hidden=false;root.classList.add('split');app.scrollTop=0;stopViewer=viewer(side,fileCtx,f,closeFile)};
  const fileCtx={D,files,failed:e=>{console.error(e);toast(e.code==='permission-denied'?'The database refused the file. Add a rule for "files" in Firestore.':'Could not save the file: '+e.message)}};
- // The list of attached files under a chapter, with open, remove and attach
+ // The list of attached files under a note, with open, remove and attach
  function fileStrip(host,c){
   const list=(byId(c.id)||c).files||[];
   host.innerHTML=list.map(f=>`<span class="nb-file"><button type="button" data-file="${f.id}">${f.type==='pdf'?'📕':'📘'} ${esc(f.name)} <small>${sizeText(f.size)}${f.original>f.size*1.05?`, was ${sizeText(f.original)}`:''}</small></button><button type="button" data-drop="${f.id}" aria-label="Remove ${esc(f.name)}">✕</button></span>`).join('')+(busyNote?`<span class="nb-busy" role="status">${esc(busyNote)}</span>`:`<label class="ca-file">📎 Attach PDF or Word<input type="file" accept=".pdf,.docx" multiple></label>`);
@@ -211,7 +211,7 @@ export function notebookView(app,ctx){
   for(const file of chosen){
    try{
     const {record,stored}=await prepare(file,m=>{busyNote=m;redrawStrip()});
-    if(!byId(c.id))throw Error('The chapter was deleted, so the file was not attached.');
+    if(!byId(c.id))throw Error('The note was deleted, so the file was not attached.');
     store(fileCtx,record,stored);
     saveFiles(c,[...(byId(c.id).files||[]),record]);
     toast(`Attached ${file.name}: ${sizeText(record.original)} → ${sizeText(record.size)}`);
@@ -219,7 +219,7 @@ export function notebookView(app,ctx){
   }
   busyNote='';redrawStrip();
  }
- // ready() makes sure the chapter is saved before a file is added to it
+ // ready() makes sure the note is saved before a file is added to it
  function wireFiles(host,c,ready){
   fileStrip(host,c);
   host.onchange=e=>{if(busyNote||!e.target.files.length)return;const chosen=[...e.target.files];ready();busyNote='Reading the file…';attach(c,chosen);redrawStrip()};
@@ -227,44 +227,64 @@ export function notebookView(app,ctx){
    const list=(byId(c.id)||c).files||[];
    const open=e.target.closest('[data-file]');if(open){const f=list.find(f=>f.id===open.dataset.file);if(f)showFile(f);return}
    const drop=e.target.closest('[data-drop]');if(!drop)return;
-   const f=list.find(f=>f.id===drop.dataset.drop);if(!f||!confirm(`Remove “${f.name}” from this chapter?`))return;
+   const f=list.find(f=>f.id===drop.dataset.drop);if(!f||!confirm(`Remove “${f.name}” from this note?`))return;
    if(openFile===f.id)closeFile();
    saveFiles(c,list.filter(x=>x!==f));remove(fileCtx,f);fileStrip(host,c);
   };
  }
 
- const enter=()=>{if(!layered){layered=true;openLayer(()=>{layered=false;openId=null;index()})}};
- const toIndex=()=>{openId=null;if(layered){layered=false;closeLayer()}index()};
+ const back=()=>{layered=false;if(screen==='index')folder='';openId=null;index();if(folder)enter()};
+ // Beside the news, the phone's Back button belongs to the reader
+ const enter=()=>{if(!ctx.dock&&!layered){layered=true;openLayer(back)}};
+ const toIndex=()=>{openId=null;if(layered&&!folder){layered=false;closeLayer()}index()};
 
  function index(){
   flush();closeFile();screen='index';app.scrollTop=0;
-  box.innerHTML=`<header class="d-head"><div><h1>My notebook</h1><p>Your own chapters. Names in your lists are tagged automatically.</p></div></header>
-  <input type="search" class="field nb-search" placeholder="Search chapters, names, topics" value="${esc(find)}" aria-label="Search chapters"><div class="nb-index"></div>`;
+  box.innerHTML=`<header class="d-head"><div><h1>My notebook</h1><p class="nb-where"></p></div></header><div class="nb-bar nb-folder"></div>
+  <input type="search" class="field nb-search" placeholder="Search notes, names, topics" value="${esc(find)}" aria-label="Search notes"><div class="nb-index"></div>`;
   const grid=$('.nb-index');
   const fill=()=>{
-   if(!chapters){grid.innerHTML='<div class="spin"></div>';return}
+   if(!notes){grid.innerHTML='<div class="spin"></div>';return}
    const f=find.trim().toLowerCase();
-   const cards=chapters.map(c=>{
+   const here=folders.find(x=>x.id===folder);if(!here)folder='';
+   $('.nb-where').textContent=here?'File: '+here.title:'Make files to sort your notes, or keep notes right here.';
+   $('.nb-folder').innerHTML=here?'<button data-f="up">← All files</button><button data-f="rename">Rename file</button><button data-f="remove">Delete file</button>':'<button data-f="new">📁 New file</button>';
+   const files_=folder||f?'':folders.map(x=>`<button class="nb-box nb-dir" data-dir="${x.id}"><strong>📁 ${esc(x.title)}</strong><span class="nb-date">${notes.filter(c=>c.folderId===x.id).length} notes</span></button>`).join('');
+   const cards=notes.filter(c=>f&&!folder||inFolder(c)===folder).map(c=>{
     const text=textOf(c.html),tags=unique(matches(c.title+' . '+text,list));
     if(f&&!`${c.title} ${text} ${tags.map(t=>t.label).join(' ')}`.toLowerCase().includes(f))return '';
-    return `<button class="nb-box" data-open="${c.id}"><small>Chapter ${number(c)}</small><strong>${esc(c.title||'Untitled')}</strong><span class="nb-date">${written(c)}</span>${c.image?`<img src="${esc(c.image)}" alt="">`:''}<p>${esc(text.slice(0,200))}</p>${c.files?.length?`<span class="nb-date">📎 ${c.files.length} ${c.files.length===1?'file':'files'}</span>`:''}${tags.length?`<span class="nb-chips">${tags.slice(0,3).map(t=>`<span>${esc(t.label.split(/[,:]/)[0])}</span>`).join('')}${tags.length>3?`<span>+${tags.length-3}</span>`:''}</span>`:''}</button>`;
+    return `<button class="nb-box" data-open="${c.id}"><small>Note ${number(c)}</small><strong>${esc(c.title||'Untitled')}</strong><span class="nb-date">${written(c)}</span>${c.image?`<img referrerpolicy="no-referrer" src="${esc(c.image)}" alt="">`:''}<p>${esc(text.slice(0,200))}</p>${c.files?.length?`<span class="nb-date">📎 ${c.files.length} ${c.files.length===1?'file':'files'}</span>`:''}${tags.length?`<span class="nb-chips">${tags.slice(0,3).map(t=>`<span>${esc(t.label.split(/[,:]/)[0])}</span>`).join('')}${tags.length>3?`<span>+${tags.length-3}</span>`:''}</span>`:''}</button>`;
    }).join('');
-   grid.innerHTML=cards+(f?'':'<button class="nb-box nb-new" data-new><b>＋</b>New chapter</button>')||'<p>No chapter matches.</p>';
+   grid.innerHTML=files_+cards+(f?'':'<button class="nb-box nb-new" data-new><b>＋</b>New note</button>')||'<p>No note matches.</p>';
   };
   $('.nb-search').oninput=e=>{find=e.target.value;fill()};
   grid.onclick=e=>{
-   if(e.target.closest('[data-new]')){const now=Date.now();enter();return edit({id:String(now),title:'',html:'',image:'',created:now},true)}
+   if(e.target.closest('[data-new]')){const now=Date.now();enter();return edit({id:String(now),title:'',html:'',image:'',folderId:folder,created:now},true)}
+   const d=e.target.closest('[data-dir]');if(d){folder=d.dataset.dir;find='';enter();return index()}
    const b=e.target.closest('[data-open]');if(b){enter();read(b.dataset.open)}
+  };
+  $('.nb-folder').onclick=e=>{
+   const a=e.target.closest('button')?.dataset.f,here=folders.find(x=>x.id===folder);if(!a)return;
+   if(a==='up'){folder='';return toIndex()}
+   if(a==='remove'){
+    if(!confirm(`Delete the file “${here.title}”? Its notes are kept in the main notebook.`))return;
+    notes.filter(c=>c.folderId===folder).forEach(c=>{c.folderId='';D.setDoc(ref(c.id),{folderId:''},{merge:true}).catch(failed)});
+    folders=folders.filter(x=>x!==here);D.deleteDoc(ref(here.id)).catch(failed);folder='';return toIndex();
+   }
+   const title=prompt('File name',here?.title||'')?.trim().slice(0,60);if(!title)return;
+   const item=a==='new'?{id:'f'+Date.now(),created:Date.now(),folder:true,title}:{...here,title};
+   folders=a==='new'?[...folders,item]:folders.map(x=>x.id===item.id?item:x);
+   D.setDoc(ref(item.id),item).catch(failed);fill();
   };
   draw=fill;fill();
  }
 
  const page=c=>{
   const el=document.createElement('article');el.className='page';
-  el.innerHTML=`<span class="eyebrow">Chapter ${number(c)} of ${chapters.length}</span><h1>${esc(c.title||'Untitled')}</h1><p class="nb-date">${written(c)}</p><div>${c.image?`<img class="nb-pic" src="${esc(c.image)}" alt="Picture for ${esc(c.title)}">`:''}<div class="nb-body">${clean(c.html)}</div></div>`;
+  el.innerHTML=`<span class="eyebrow">Note ${number(c)} of ${siblings(c).length}</span><h1>${esc(c.title||'Untitled')}</h1><p class="nb-date">${written(c)}</p><div>${c.image?`<img class="nb-pic" referrerpolicy="no-referrer" src="${esc(c.image)}" alt="Picture for ${esc(c.title)}">`:''}<div class="nb-body">${clean(c.html)}</div></div>`;
   const tags=tagPage(el.querySelector('.nb-body'),list);
   const all=[...new Map([...unique(matches(c.title,list)),...tags].map(t=>[t.key,t])).values()];
-  if(all.length)el.insertAdjacentHTML('beforeend',`<div class="nb-tagged"><small>Tagged in this chapter</small><div class="nb-chips">${all.map(t=>`<button type="button" data-tag="${esc(t.go)}">${esc(t.label)}</button>`).join('')}</div></div>`);
+  if(all.length)el.insertAdjacentHTML('beforeend',`<div class="nb-tagged"><small>Tagged in this note</small><div class="nb-chips">${all.map(t=>`<button type="button" data-tag="${esc(t.go)}">${esc(t.label)}</button>`).join('')}</div></div>`);
   return el;
  };
 
@@ -275,10 +295,10 @@ export function notebookView(app,ctx){
   const book=$('.book');book.append(page(c));
   let current=c,finish=null;
   const strip=()=>wireFiles($('.nb-files'),current,()=>{});
-  const mark=()=>{$('[data-a=prev]').disabled=number(current)===1;$('[data-a=next]').disabled=number(current)===chapters.length};
+  const mark=()=>{$('[data-a=prev]').disabled=number(current)===1;$('[data-a=next]').disabled=number(current)===siblings(current).length};
   const turn=step=>{
    finish?.();
-   const to=chapters[chapters.findIndex(x=>x.id===current.id)+step];if(!to)return;
+   const to=siblings(current)[number(current)-1+step];if(!to)return;
    const old=book.querySelector(':scope>.page'),el=page(to),fwd=step>0;current=to;openId=to.id;closeFile();strip();mark();book.append(el);
    if(matchMedia('(prefers-reduced-motion:reduce)').matches)return old.remove();
    finish=curl(book,fwd?old:el,fwd,()=>{old.remove();finish=null});
@@ -290,9 +310,9 @@ export function notebookView(app,ctx){
    if(a==='edit')edit(current);
    if(a==='prev')turn(-1);
    if(a==='next')turn(1);
-   if(a==='del'&&confirm(`Delete the chapter “${current.title||'Untitled'}”?`)){
+   if(a==='del'&&confirm(`Delete the note “${current.title||'Untitled'}”?`)){
     (current.files||[]).forEach(f=>remove(fileCtx,f));
-    D.deleteDoc(ref(current.id)).catch(failed);chapters=chapters.filter(x=>x.id!==current.id);toast('Chapter deleted.');toIndex();
+    D.deleteDoc(ref(current.id)).catch(failed);notes=notes.filter(x=>x.id!==current.id);toast('Chapter deleted.');toIndex();
    }
   };
   book.onclick=e=>{const t=e.target.closest('[data-tag]');if(t)jump(t.dataset.tag)};
@@ -302,12 +322,12 @@ export function notebookView(app,ctx){
   draw=()=>{const now=byId(openId);if(now&&JSON.stringify(now)!==JSON.stringify(current)){current=now;book.replaceChildren(page(now));strip();mark()}};
  }
 
- function edit(chapter,isNew){
-  screen='edit';openId=chapter.id;app.scrollTop=0;draw=()=>{};
-  const c={...chapter};
-  box.innerHTML=`<div class="nb-bar"><button data-a="done" class="primary">✓ Done</button><button data-a="index">← Index</button><span class="nb-status" role="status">${isNew?'Saves as you type':'Saved'}</span></div>
+ function edit(note,isNew){
+  screen='edit';openId=note.id;app.scrollTop=0;draw=()=>{};
+  const c={...note};
+  box.innerHTML=`<div class="nb-bar"><button data-a="done" class="primary">✓ Done</button><button data-a="index">← Index</button><label>File <select class="nb-move"><option value="">No file</option>${folders.map(f=>`<option value="${f.id}"${f.id===c.folderId?' selected':''}>${esc(f.title)}</option>`).join('')}</select></label><span class="nb-status" role="status">${isNew?'Saves as you type':'Saved'}</span></div>
   <div class="nb-tools" role="toolbar" aria-label="Formatting">${TOOLS.map(t=>t?`<button type="button" data-cmd="${t[0]}" title="${t[2]}" aria-label="${t[2]}"${t[3]?` class="sw" style="${t[3]}"`:''}>${t[1]}</button>`:'<i class="sep"></i>').join('')}</div>
-  <article class="page"><input class="field nb-title" maxlength="200" placeholder="Chapter title" aria-label="Chapter title" value="${esc(c.title)}">
+  <article class="page"><input class="field nb-title" maxlength="200" placeholder="Note title" aria-label="Note title" value="${esc(c.title)}">
   <div class="nb-photo"></div><div class="nb-files"></div><div class="nb-body nb-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Chapter text" data-hint="Start writing… for example about IRDAI, DRDO or the Kumbh Mela."></div>
   <div class="nb-tagged"><small>Tags found as you write</small><div class="nb-chips"></div></div></article>`;
   const title=$('.nb-title'),body=$('.nb-edit'),photo=$('.nb-photo'),status=$('.nb-status'),tools=$('.nb-tools');
@@ -316,21 +336,22 @@ export function notebookView(app,ctx){
 
   const write=fields=>{
    c.updated=Date.now();c.files=byId(c.id)?.files||c.files;
-   const data={id:c.id,title:c.title,html:c.html,created:c.created,updated:c.updated,...fields};
+   const data={id:c.id,title:c.title,html:c.html,created:c.created,updated:c.updated,folderId:c.folderId||'',...fields};
    if(!created)data.image=c.image;
    created=true;
-   const k=chapters?.findIndex(x=>x.id===c.id);
-   if(chapters)k<0?sorted(chapters).push({...c}):chapters[k]={...c};
+   const k=notes?.findIndex(x=>x.id===c.id);
+   if(notes)k<0?sorted(notes).push({...c}):notes[k]={...c};
    D.setDoc(ref(c.id),data,{merge:true}).catch(failed);
   };
   const save=()=>{
    clearTimeout(timer);if(!dirty)return;
    c.title=title.value.trim();c.html=clean(body.innerHTML);
    if(!created&&!c.title&&!textOf(c.html)&&!c.image)return;
-   if(c.html.length>400000){if(!warned){warned=true;toast('This chapter is too long to save. Move some of it to a new chapter.')}status.textContent='Not saved: too long';return}
+   if(c.html.length>400000){if(!warned){warned=true;toast('This note is too long to save. Move some of it to a new note.')}status.textContent='Not saved: too long';return}
    dirty=false;write();status.textContent='Saved';
   };
   flush=save;
+  $('.nb-move').onchange=e=>{c.folderId=folder=e.target.value;c.title=title.value.trim();c.html=clean(body.innerHTML);write();status.textContent='Saved'};
   const tags=()=>{
    const all=unique(matches(title.value+' . '+textOf(body.innerHTML),list));
    $('.nb-tagged .nb-chips').innerHTML=all.map(t=>`<span>${esc(t.label)}</span>`).join('')||'<span>None yet</span>';
@@ -339,16 +360,33 @@ export function notebookView(app,ctx){
   title.oninput=body.oninput=changed;
   title.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();body.focus()}};
 
+  // Only the picture's web address is saved, so it takes almost no database space
   const picture=()=>{
-   photo.innerHTML=`${c.image?`<img src="${esc(c.image)}" alt="Chapter picture">`:''}<label class="ca-file">${c.image?'Change picture':'🖼 Add a picture'}<input type="file" accept="image/*"></label>${c.image?'<button type="button" class="quiet">Remove picture</button>':''}`;
-   photo.querySelector('input').onchange=e=>{if(e.target.files[0])setPicture(e.target.files[0])};
-   photo.querySelector('button')?.addEventListener('click',()=>setImage(''));
+   photo.innerHTML=`${c.image?`<img referrerpolicy="no-referrer" src="${esc(c.image)}" alt="Chapter picture">`:''}<input class="field" type="url" placeholder="Paste a picture link (https://…)" aria-label="Picture link">${c.image?'<button type="button" class="quiet" data-p="remove">Remove picture</button>':''}`;
   };
-  const setImage=data=>{c.image=data;c.title=title.value.trim();c.html=clean(body.innerHTML);write({image:data});picture();status.textContent='Saved'};
-  const setPicture=async file=>{
-   try{status.textContent='Adding picture…';const data=await shrink(file);if(box.contains(photo))setImage(data)}
-   catch(e){console.error(e);toast(e.message);status.textContent=''}
+  const setImage=url=>{c.image=url;c.title=title.value.trim();c.html=clean(body.innerHTML);write({image:url});picture();status.textContent='Saved'};
+  let fetching=false;
+  const addLink=async()=>{
+   const link=photo.querySelector('input')?.value.trim();
+   if(!link||fetching)return;
+   if(!/^https?:\/\/\S+$/i.test(link))return toast('Paste a link that starts with https://');
+   fetching=true;status.textContent='Fetching picture…';
+   try{
+    const url=await pictureAddress(link);
+    if(url.length>2000)throw Error('That link is too long.');
+    await new Promise((ok,no)=>{const test=new Image();test.referrerPolicy='no-referrer';test.onload=ok;test.onerror=()=>no(Error('No picture at that link. Right-click the picture and choose “Copy image address”.'));test.src=url});
+    if(box.contains(photo))setImage(url);
+   }catch(e){
+    console.info(e);status.textContent='Picture not added';
+    toast(navigator.onLine?e.message:'Connect to the internet, then paste the link again.');
+   }
+   fetching=false;
   };
+  // Pasting is enough: the picture is fetched straight away
+  photo.onpaste=()=>setTimeout(addLink);
+  photo.onchange=addLink;
+  photo.onclick=e=>{if(e.target.closest('[data-p="remove"]'))setImage('')};
+  photo.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();addLink()}};
   picture();tags();
   wireFiles($('.nb-files'),c,()=>{c.title=title.value.trim();c.html=clean(body.innerHTML);clearTimeout(timer);dirty=false;write();status.textContent='Saved'});
 
@@ -372,16 +410,16 @@ export function notebookView(app,ctx){
   };
   document.addEventListener('selectionchange',states);
   body.onkeydown=e=>{if(e.key==='Tab'){e.preventDefault();run(e.shiftKey?'outdent':'indent');changed()}};
-  // Pasted web pages keep their structure but not their fonts and colours. A pasted image becomes the picture.
+  // Pasted web pages keep their structure but not their fonts and colours. Picture files are not stored.
   body.onpaste=e=>{
    const data=e.clipboardData,file=[...data.items].find(x=>x.type.startsWith('image/'))?.getAsFile();
    const html=data.getData('text/html'),text=data.getData('text/plain');
    e.preventDefault();
-   if(file&&!text)return setPicture(file);
+   if(file&&!text)return toast('Paste the picture’s link in the box above instead.');
    if(html)run('insertHTML',clean(html,false));else run('insertText',text);
    changed();
   };
-  body.ondrop=e=>{e.preventDefault();const file=e.dataTransfer.files?.[0];if(file?.type.startsWith('image/'))setPicture(file)};
+  body.ondrop=e=>{e.preventDefault();const file=e.dataTransfer.files?.[0];if(file)toast('Use a picture link instead.')};
 
   box.querySelector('.nb-bar').onclick=e=>{
    const a=e.target.closest('button')?.dataset.a;if(!a)return;
@@ -393,10 +431,17 @@ export function notebookView(app,ctx){
 
  if(!listening){
   listening=true;
-  D.onSnapshot(col(),s=>{chapters=sorted(s.docs.map(d=>d.data()).filter(d=>d.id&&d.created));draw()},e=>{listening=false;chapters=[];failed(e);draw()});
+  D.onSnapshot(col(),s=>{notes=sorted(s.docs.map(d=>d.data()).filter(d=>d.id&&d.created));folders=notes.filter(d=>d.folder);notes=notes.filter(d=>!d.folder);draw()},e=>{listening=false;notes=[];failed(e);draw()});
  }
- // After following a tag, Back returns to the chapter you were reading
- const resume=openId;
+ // After following a tag, Back returns to the note you were reading
+ const offline=e=>{if(e.target.tagName==='IMG')e.target.alt='Picture will show when you are online'};
+ box.addEventListener('error',offline,true);
+ const retry=()=>box.querySelectorAll('img').forEach(i=>{if(!i.naturalWidth)i.src=i.getAttribute('src')});
+ addEventListener('online',retry);
+ let resume=ctx.open||openId;
  index();
- if(resume)queueMicrotask(()=>{if(box.isConnected&&byId(resume)){enter();read(resume)}});
+ const reopen=()=>{const c=resume&&box.isConnected&&byId(resume);if(c){resume=null;folder=inFolder(c);enter();read(c.id)}};
+ queueMicrotask(reopen);
+ if(resume&&!byId(resume)){const first=draw;draw=()=>{first();reopen()}}
+ return ()=>{flush();closeFile();removeEventListener('online',retry);flush=()=>{};draw=()=>{};openId=null};
 }
