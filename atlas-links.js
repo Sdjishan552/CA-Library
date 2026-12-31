@@ -32,4 +32,4 @@ export function atlasLinks(item){
  return [...out.values()].slice(0,6);
 }
 const chip=(data,label)=>`<button type="button" class="secondary" data-atlas="${data}">${label}</button>`;
-export const atlasChips=item=>{const l=atlasLinks(item),who=people([item.title,...(item.points||[]),...(item.extraPoints||[])].join(' . '));return l.length||who.length?`<div class="atlas-links" style="display:flex;flex-wrap:wrap;gap:8px;margin:14px 0"><small>Locate:</small>${l.map(a=>chip(`${a.m},${a.t},${a.i}`,'📍 '+a.n)).join('')}${who.map(([n,post])=>chip(`who,${n}`,`👤 ${n}, ${post}`)).join('')}</div>`:''};
+export const atlasChips=item=>{const l=atlasLinks(item),who=people([item.title,...(item.points||[]),...(item.extraPoints||[])].join(' . '));return l.length||who.length?`<div class="atlas-links"><small>Locate:</small>${l.map(a=>chip(`${a.m},${a.t},${a.i}`,'📍 '+a.n)).join('')}${who.map(([n,post])=>chip(`who,${n}`,`👤 ${n}, ${post}`)).join('')}</div>`:''};
