@@ -8,6 +8,7 @@ import {atlasChips} from './atlas-links.js';
 import {randomView} from './random.js';
 import {record,topicShown,openLayer,closeLayer,onBack} from './back.js';
 import {whoView} from './whoswho.js';
+import {notebookView} from './notebook.js';
 import {curl} from './page-turn.js';
 import {currentAffairsView,topicEditor} from './current-affairs.js';
 const F='https://www.gstatic.com/firebasejs/13.5.1/firebase-';
@@ -45,7 +46,9 @@ A.onAuthStateChanged(auth,u=>{
  };
  D.onSnapshot(col('days'),s=>acceptDays(s),e=>{console.error('Firestore listener failed:',e);toast('Could not load live library updates: '+e.message)});
 });
-function go(v){view=v;document.body.classList.remove('topic-editing');app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast),rivers:()=>riversView(app,'in'),bengal:()=>riversView(app,'wb'),whoswho:()=>whoView(app,esc),random:()=>randomView(app,days,{esc,mix,points,fullDate,open:read,back:()=>go('library'),curl,fit,loadImage:loadTopicImage,setFlip:f=>flip=f})})[v]();record({v})}
+function go(v){view=v;document.body.classList.remove('topic-editing');app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast),rivers:()=>riversView(app,'in'),bengal:()=>riversView(app,'wb'),whoswho:()=>whoView(app,esc),notebook:()=>notebookView(app,{esc,D,col:()=>col('notes'),toast,jump}),random:()=>randomView(app,days,{esc,mix,points,fullDate,open:read,back:()=>go('library'),curl,fit,loadImage:loadTopicImage,setFlip:f=>flip=f})})[v]();record({v})}
+// Opens the atlas or Key people from a tag: "in,r,3" or "who,Name"
+function jump(tag){const [m,t,i]=tag.split(',');if(m==='who'){go('booster');boosterView(app,esc,t);return}go(m==='wb'?'bengal':'rivers');riversView(app,m,{t,i:+i})}
 onBack(s=>{const d=s.v==='read'&&days.find(x=>x.date===s.date);if(d)read(d,Math.min(s.topic,d.items.length));else go(s.v==='read'?'library':s.v)});
 nav.onclick=e=>{const b=e.target.closest('button[data-v]');if(b)go(b.dataset.v)};
 
@@ -55,7 +58,7 @@ const pointBody=p=>{const m=p.match(/^([^:]{2,40}):\s+(.*)$/),parts=(m?m[2]:p).s
 // own=true adds the reader's notes to the end of the list, in their own colour.
 const points=(x,own)=>`<ol class="note-points">${(x.points||[]).map(p=>`<li>${pointBody(p)}</li>`).join('')}${own?(x.extraPoints||[]).map((p,k)=>`<li class="mine" data-mine="${k}"><span class="mine-tag">Added by you</span><span class="mine-text">${esc(p)}</span><span class="mine-actions"><button type="button" data-mine-edit>Edit</button><button type="button" data-mine-del>Delete</button></span></li>`).join(''):''}</ol>`;
 // A topic saved with a headline but no points or notes.
-const headlineOnly=x=>![...(x.points||[]),...(x.extraPoints||[])].some(p=>String(p).trim());
+const headlineOnly=x=>!x.pic&&![...(x.points||[]),...(x.extraPoints||[])].some(p=>String(p).trim());
 const card=(x,i,date)=>`<article class="card note"><header class="note-head"><span class="note-num">${String(i+1).padStart(2,'0')}</span><h2>${esc(x.title)}</h2></header>${date?`<div class="note-meta">${fullDate(date)}</div>`:''}${points(x)}</article>`;
 function search(){
  show(`<header class="d-head"><div><h1>Find a topic</h1><p>Search the titles and details across every saved day.</p></div></header><label class="searchbox" style="display:block;width:100%;max-width:620px"><input id="topic-search" type="search" placeholder="Try a country, person, scheme, or keyword" autocomplete="off"></label><div id="topic-results" style="margin-top:23px"></div>`);
@@ -95,15 +98,42 @@ async function fetchTopicImage(item,custom=''){
  if(!found.size)throw Error('No matching image');
  return [...found.values()].sort((x,y)=>y.score-x.score);
 }
+// Your own screenshots are kept one per record, so a day with many of them stays within the database limit.
+function keepPicture(data){
+ const id=Date.now()+'-'+Math.random().toString(36).slice(2,8);
+ D.setDoc(D.doc(col('pictures'),id),{data}).catch(e=>{console.error(e);toast(e.code==='permission-denied'?'The database refused the picture. Add a rule for "pictures" in Firestore.':'Could not save the picture: '+e.message)});
+ return id;
+}
+async function showOwnPicture(container,d,index){
+ const item=d.items[index];
+ container.innerHTML='<div class="image-loading"><span class="image-pulse"></span><span>Opening your picture…</span></div>';
+ try{
+  const found=await D.getDoc(D.doc(col('pictures'),item.pic));if(!found.exists())throw Error('Picture not found');
+  const src=found.data().data;
+  container.innerHTML=`<div class="frame own"><img class="topic-image" src="${esc(src)}" alt="Your picture for this news" title="Tap to see it larger"><div class="img-tools"><button type="button" title="Remove this picture" aria-label="Remove this picture">✕</button></div></div>`;
+  container.querySelector('img').onclick=()=>{
+   const box=document.createElement('dialog');box.className='picture-view';box.innerHTML=`<img src="${esc(src)}" alt="Your picture, enlarged">`;
+   const end=fromBack=>{if(!fromBack)closeLayer();box.remove()};
+   document.body.append(box);openLayer(()=>end(true));box.onclick=()=>end();box.oncancel=e=>{e.preventDefault();end()};box.showModal();
+  };
+  container.querySelector('button').onclick=async()=>{
+   if(!confirm('Remove your picture from this news?'))return;
+   const latest=days.find(x=>x.date===d.date)||d,id=item.pic,items=latest.items.map(x=>{if(x.pic!==id)return x;const {pic,...rest}=x;return rest});
+   try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;D.deleteDoc(D.doc(col('pictures'),id)).catch(e=>console.info(e));loadTopicImage(d,index,container)}
+   catch(e){console.error(e);toast('Could not remove the picture. Please retry.')}
+  };
+ }catch(e){console.info(e);container.innerHTML='<div class="image-unavailable"><span>Your picture could not be opened. Check your connection.</span></div>'}
+}
 async function loadTopicImage(d,index,container,refresh=false,custom=''){
  if(!container)return;const item=d.items[index];
+ if(item.pic)return showOwnPicture(container,d,index);
  if(item.image?.version===4&&!refresh){renderTopicImage(container,item.image,d,index);return}
  container.innerHTML='<div class="image-loading"><span class="image-pulse"></span><span>Finding the main person or subject…</span></div>';
  try{
   const choices=await fetchTopicImage(item,custom), prior=item.image?.url, found=choices[(choices.findIndex(x=>x.url===prior)+1)%choices.length],image={...found,version:4};
   if(refresh&&image.url===prior)toast('No other picture found. Try the search icon.');item.image=image;renderTopicImage(container,image,d,index);
   const ref=D.doc(col('days'),d.date), latest=days.find(x=>x.date===d.date)||d;
-  const items=latest.items.map((x,i)=>i===index?{...x,image}:x);
+  const items=latest.items.map(x=>x.title===item.title&&!x.pic?{...x,image}:x);
   try{await D.updateDoc(ref,{items})}catch(e){console.info('Image found but not cached in the library.',e)}
  }catch(e){console.info('Related topic image was not available.',e);container.innerHTML='<div class="image-unavailable"><span>Couldn’t find a strong match automatically.</span><form class="image-search-form"><input class="image-query" type="search" placeholder="Search the person or subject" aria-label="Search for a topic image"><button type="submit" class="secondary">Find image</button></form><button type="button" class="quiet retry-image">Try automatic search again</button></div>';container.querySelector('.retry-image').onclick=()=>loadTopicImage(d,index,container,true)}
 }
@@ -123,22 +153,33 @@ function fit(el){
  for(;el.scrollHeight>el.clientHeight+1&&size>13;)el.style.fontSize=(size-=.5)+'px';
 }
 function read(d,start=0){view='read';document.body.classList.remove('topic-editing');document.body.classList.remove('home-screen','add-screen','ca-mode');document.body.classList.add('reading');app.scrollTop=0;
- const last=d.items.length;let editingTopic=false;record({v:'read',date:d.date,topic:Math.min(Math.max(0,start),last)});
+ const last=d.items.length;let editingTopic=false,arranging=false;record({v:'read',date:d.date,topic:Math.min(Math.max(0,start),last)});
  const page=n=>n===0
-  ?`<span class="eyebrow">${fullDate(d.date)}</span><h1>Daily edition</h1><p>Contents · ${last} topics</p><ol class="contents">${d.items.map((x,i)=>`<li><button data-p="${i+1}"${headlineOnly(x)?' class="bare"':''}>${String(i+1).padStart(2,'0')} &nbsp; ${esc(x.title)}${headlineOnly(x)?' <span class="bare-tag">Headline only</span>':''}</button></li>`).join('')}</ol>`
-  :`<span class="eyebrow">Topic ${n} of ${last}</span><h1>${esc(d.items[n-1].title)}</h1><figure class="topic-visual" data-date="${d.date}" data-topic="${n-1}"><div class="image-loading"><span class="image-pulse"></span><span>Finding a related image…</span></div></figure>${points(d.items[n-1],true)}${atlasChips(d.items[n-1])}<details class="add-point"><summary>＋ Add my own point</summary><form class="point-form"><label for="personal-point">Add information you want to remember</label><textarea id="personal-point" maxlength="1200" placeholder="Write your note for this topic…" required></textarea><div class="point-actions"><small>Saved with this topic in your library.</small><button class="primary" type="submit">Save point</button></div></form></details><footer class="page-footer"><span>${fullDate(d.date)}</span><span>${n} / ${last}</span></footer>`;
- const sheet=n=>{const el=document.createElement('article');el.className='page';if(editingTopic&&n>0){el.classList.add('editing');openEditor(el,n-1);return el}el.innerHTML=page(n);if(n===0)el.classList.add('toc-page');if(n>0)loadTopicImage(d,n-1,el.querySelector('.topic-visual'));return el};
+  ?`<span class="eyebrow">${fullDate(d.date)}</span><h1>Daily edition</h1><p>Contents · ${last} topics</p>${last>1?`<div class="arrange-bar"><button type="button" data-arrange>${arranging?'✓ Done arranging':'⇅ Arrange order'}</button></div>`:''}${arranging?`<ol class="arrange">${d.items.map((x,i)=>`<li><select data-pos="${i}" aria-label="Position of ${esc(x.title)}">${d.items.map((_,k)=>`<option value="${k}"${k===i?' selected':''}>${k+1}</option>`).join('')}</select><span>${esc(x.title)}</span><button type="button" data-move="${i},-1" aria-label="Move up"${i?'':' disabled'}>▲</button><button type="button" data-move="${i},1" aria-label="Move down"${i<last-1?'':' disabled'}>▼</button></li>`).join('')}</ol>`:`<ol class="contents">${d.items.map((x,i)=>`<li><button data-p="${i+1}"${headlineOnly(x)?' class="bare"':''}>${String(i+1).padStart(2,'0')} &nbsp; ${esc(x.title)}${headlineOnly(x)?' <span class="bare-tag">Headline only</span>':''}</button></li>`).join('')}</ol>`}`
+  :`<span class="eyebrow">Topic ${n} of ${last}</span><h1>${esc(d.items[n-1].title)}</h1><figure class="topic-visual" data-date="${d.date}" data-topic="${n-1}"><div class="image-loading"><span class="image-pulse"></span><span>Finding a related image…</span></div></figure>${points(d.items[n-1],true)}${chips(d.items[n-1])}<details class="add-point"><summary>＋ Add my own point</summary><form class="point-form"><label for="personal-point">Add information you want to remember</label><textarea id="personal-point" maxlength="1200" placeholder="Write your note for this topic…" required></textarea><div class="point-actions"><small>Saved with this topic in your library.</small><button class="primary" type="submit">Save point</button></div></form></details><footer class="page-footer"><span>${fullDate(d.date)}</span><span>${n} / ${last}</span></footer>`;
+ // A fault in tagging must never stop a news page from opening
+ const chips=x=>{try{return atlasChips(x)}catch(e){console.error(e);toast('Tags could not be shown: '+e.message);return ''}};
+ const sheet=n=>{const el=document.createElement('article');el.className='page';if(editingTopic&&n>0){el.classList.add('editing');openEditor(el,n-1);return el}try{el.innerHTML=page(n)}catch(e){console.error(e);el.innerHTML=`<h1>This page could not be opened</h1><p>${esc(e.message)}</p>`;return el}if(n===0)el.classList.add('toc-page');if(n>0)loadTopicImage(d,n-1,el.querySelector('.topic-visual'));return el};
  show(`<div class="reader-top"><div><div class="reader-title">${fullDate(d.date)}</div><div class="reader-count">${last} topics in this edition</div></div><div class="reader-tools"><button class="secondary" id="back">← Library</button><button class="secondary" id="edit-topic">Edit contents</button><button class="secondary" id="bookmark">☆ Save topic</button><button class="secondary" id="del-topic">Delete topic</button><button class="quiet" id="del">Delete edition</button></div></div><div class="book"></div><div class="reader-controls"><button class="secondary" id="prev">← Previous</button><button class="quiet" id="toc">Contents</button><button class="primary" id="nxt">Next topic →</button></div><div class="reader-progress"><i></i></div>`);
  const book=$('.book');let n=Math.min(Math.max(0,start),last),finishTurn=null;book.append(sheet(n));
  const refit=()=>book.querySelectorAll(':scope>.page').forEach(fit);
  new ResizeObserver(refit).observe(book);new MutationObserver(refit).observe(book,{childList:true,subtree:true});book.addEventListener('toggle',refit,true);refit();document.fonts.ready.then(refit);
  const backFromEdit=()=>{if(confirm('Discard your changes?'))stopEditing(true);else openLayer(backFromEdit)};
  const stopEditing=fromBack=>{if(fromBack!==true)closeLayer();editingTopic=false;document.body.classList.remove('topic-editing');book.replaceChildren(sheet(n))};
- const openEditor=(el,at)=>topicEditor(el,{title:d.items[at].title,points:d.items[at].points||[],toast,cancel:stopEditing,save:async(title,points)=>{
-  const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===at?{...x,title,points}:x);
+ const openEditor=(el,at)=>topicEditor(el,{title:d.items[at].title,points:d.items[at].points||[],toast,cancel:stopEditing,save:async(title,points,shot)=>{
+  const pic=shot?keepPicture(shot):'';
+  const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===at?{...x,title,points,...(pic?{pic}:{})}:x);
   try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;if(el.isConnected)stopEditing();toast('Topic contents updated.');return true}
   catch(e){console.error(e);toast('Could not save these edits. Please retry.');return false}
  }});
+ // Moves one news item to a new place in this edition
+ const moveTopic=(from,to)=>{
+  const latest=days.find(x=>x.date===d.date)||d,items=[...latest.items];
+  if(to<0||to>=items.length||to===from)return;
+  items.splice(to,0,items.splice(from,1)[0]);latest.items=items;d.items=items;
+  const top=book.querySelector('.page').scrollTop;book.replaceChildren(sheet(0));book.querySelector('.page').scrollTop=top;
+  D.updateDoc(D.doc(col('days'),d.date),{items}).catch(e=>{console.error(e);toast('Could not save the new order. Please retry.')});
+ };
  const near=k=>days[days.findIndex(x=>x.date===d.date)+k];
  // Saves a change to the reader's own notes on one topic, then redraws that page.
  const changeNotes=async(at,change,message)=>{
@@ -160,7 +201,11 @@ function read(d,start=0){view='read';document.body.classList.remove('topic-editi
  $('#prev').onclick=()=>flip(-1);$('#nxt').onclick=()=>flip(1);$('#toc').onclick=()=>go2(0);
  $('#edit-topic').onclick=()=>{if(n===0)return;finishTurn?.();editingTopic=true;openLayer(backFromEdit);document.body.classList.add('topic-editing');book.replaceChildren(sheet(n));scrollTo(0,0)};
  $('#bookmark').onclick=async()=>{if(n===0)return;const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===n-1?{...x,bookmarked:!x.bookmarked}:x);latest.items=items;d.items=items;try{await D.updateDoc(D.doc(col('days'),d.date),{items});mark();toast(items[n-1].bookmarked?'Topic saved for revision.':'Topic removed from saved topics.')}catch(e){console.error(e);toast('Could not save this topic. Please retry.')}};
- book.onclick=e=>{const place=e.target.closest('[data-atlas]');
+ book.onchange=e=>{const s=e.target.closest('[data-pos]');if(s)moveTopic(+s.dataset.pos,+s.value)};
+ book.onclick=e=>{
+  if(e.target.closest('[data-arrange]')){arranging=!arranging;book.replaceChildren(sheet(0));return}
+  const move=e.target.closest('[data-move]');if(move){const [i,k]=move.dataset.move.split(',').map(Number);moveTopic(i,i+k);return}
+  const place=e.target.closest('[data-atlas]');
   if(place){const [m,t,i]=place.dataset.atlas.split(',');if(m==='who'){go('booster');boosterView(app,esc,t);return}go(m==='wb'?'bengal':'rivers');riversView(app,m,{t,i:+i});return}
   const note=e.target.closest('li.mine');
   if(note){
@@ -316,7 +361,7 @@ function add(){
  questionButton.onclick=()=>{
   uploadCard.hidden=true;modes.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===questionButton));
   document.body.classList.add('ca-mode');
-  currentAffairsView(pre,{toast,popup,fullDate,today:localToday,save:addTopic,back:showPdf});
+  currentAffairsView(pre,{toast,popup,keepPicture,fullDate,today:localToday,save:addTopic,back:showPdf});
  };
  input.onchange=e=>{if(e.target.files?.[0])preview(e.target.files[0])};
  ['dragenter','dragover'].forEach(type=>zone.addEventListener(type,e=>{e.preventDefault();zone.classList.add('drag')}));
@@ -381,3 +426,11 @@ function add(){
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 addEventListener('unhandledrejection',e=>toast('Something went wrong: '+(e.reason?.message||e.reason)));
+// Shows any code error on the screen, so it can be read without opening developer tools. Tap it to close.
+addEventListener('error',e=>{
+ if(!e.message||document.querySelector('.error-note'))return;
+ const box=document.createElement('button');box.type='button';box.className='error-note';
+ box.style.cssText='position:fixed;z-index:50;left:12px;right:12px;bottom:12px;text-align:left;background:#fde8e8;border:2px solid #b42318;color:#5c130d;padding:12px';
+ box.textContent=`Error: ${e.message} (${(e.filename||'').split('/').pop()}, line ${e.lineno})`;
+ box.onclick=()=>box.remove();document.body.append(box);
+});
