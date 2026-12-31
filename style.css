@@ -799,7 +799,8 @@ body.reading main#app{padding-top:8px;padding-bottom:8px}
  .note-dock>header{position:sticky;top:0;z-index:3;background:#f8f7fd}
  .note-dock>div{display:block;flex:none;min-height:0;overflow:visible!important;overscroll-behavior:auto!important;touch-action:auto!important;padding:0 10px 14px}
  .note-dock .nb{height:auto;min-height:0}
- .note-dock .nb-left{height:auto;min-height:0;overflow:visible!important}
- .note-dock .nb .book{height:auto;min-height:0;overflow:visible}
- .note-dock .nb .page{height:auto;min-height:0;overflow:visible}
+ .note-dock .nb-left{height:auto!important;min-height:0!important;overflow:visible!important;touch-action:auto!important}
+ .note-dock .nb .book{display:block!important;flex:none!important;height:auto!important;min-height:0!important;overflow:visible!important;touch-action:auto!important}
+ .note-dock .nb .book>.page{display:block!important;flex:none!important;height:auto!important;min-height:0!important;overflow:visible!important;touch-action:auto!important;transform:none!important}
+ .note-dock .nb .book>.page *{touch-action:auto}
 }
