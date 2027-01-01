@@ -1,6 +1,6 @@
 // Random revision: the same page, pictures and page-turn as the day reader. No repeats until all are shown.
 export function randomView(app,days,ctx){
- const {esc,mix,points,fullDate,open,back,curl,fit,loadImage,setFlip}=ctx;
+ const {esc,mix,points,fullDate,open,back,curl,fit,watch,loadImage,setFlip}=ctx;
  const deck=mix(days.flatMap(d=>d.items.map((x,i)=>({d,i}))));
  if(!deck.length){app.innerHTML='<div class="empty"><h2>No topics yet</h2><p>Add a PDF first.</p></div>';return}
  document.body.classList.add('reading');
@@ -10,7 +10,7 @@ export function randomView(app,days,ctx){
  const sheet=k=>{
   const {d,i}=deck[k],x=d.items[i],mine=x.extraPoints||[];
   const el=document.createElement('article');el.className='page';
-  el.innerHTML=`<span class="eyebrow"><span class="random-date">${fullDate(d.date)}</span> ${k+1} of ${deck.length}</span><h1>${esc(x.title)}</h1><figure class="topic-visual"></figure>${points(x)}${mine.length?`<section class="my-points"><h3>My added points</h3><ul>${mine.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></section>`:''}`;
+  el.innerHTML=`<span class="eyebrow"><span class="random-date">${fullDate(d.date)}</span> · ${k+1} of ${deck.length}</span><h1>${esc(x.title)}</h1><div class="topic-layout"><aside class="topic-aside"><figure class="topic-visual"></figure></aside><div class="topic-content">${points(x)}${mine.length?`<section class="my-points"><h3>My added points</h3><ul>${mine.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></section>`:''}</div></div>`;
   loadImage(d,i,el.querySelector('.topic-visual'));
   return el;
  };
@@ -19,11 +19,9 @@ export function randomView(app,days,ctx){
   if(moving||to<0||to>=deck.length||to===n)return;
   const fwd=to>n,old=book.querySelector(':scope>.page'),el=sheet(to);n=to;mark();book.append(el);fit(el);
   if(matchMedia('(prefers-reduced-motion:reduce)').matches){old.remove();return}
-  moving=true;curl(book,fwd?old:el,fwd,()=>{old.remove();el.style.visibility='';moving=false});
+  moving=true;curl(book,fwd?old:el,fwd,()=>{old.remove();moving=false});
  };
- book.append(sheet(0));mark();
- const refit=()=>book.querySelectorAll(':scope>.page').forEach(fit);
- new ResizeObserver(refit).observe(book);new MutationObserver(refit).observe(book,{childList:true,subtree:true});refit();document.fonts.ready.then(refit);
+ book.append(sheet(0));mark();fit(book.firstElementChild);watch(book);
  setFlip(step=>turn(n+step));
  q('#r-prev').onclick=()=>turn(n-1);q('#r-next').onclick=()=>turn(n+1);
  q('#r-shuffle').onclick=()=>{if(!moving)randomView(app,days,ctx)};
