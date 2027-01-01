@@ -166,6 +166,17 @@ const CSS=`.nb{max-width:1100px;margin:0 auto}.nb button{font-family:inherit}
 .nb-doc{flex:1;min-height:0;overflow:auto;padding:10px;background:#e9edf0}
 .nb-sheet{margin:0 auto 10px;background:#fff;box-shadow:0 2px 10px rgba(20,33,61,.15)}.nb-sheet canvas{display:block;width:100%}
 .nb-word section.docx{width:auto!important;min-height:0!important;margin:0 0 10px;padding:20px!important;background:#fff;box-shadow:0 2px 10px rgba(20,33,61,.15);overflow-wrap:anywhere}.nb-word img{max-width:100%}
+select.nb-sort{width:auto;min-height:38px;margin:0 0 0 auto;font-size:.86rem}
+.nb-find{display:flex;gap:8px;margin-bottom:12px}.nb-find .nb-search{flex:1;min-width:0;margin:0}
+.nb-print{display:none}
+@media print{
+ html,body.nb-printing{height:auto!important;overflow:visible!important;background:#fff!important}
+ body.nb-printing>*:not(.nb-print){display:none!important}
+ body.nb-printing .nb-print{display:block;color:#000;font-size:12pt}
+ .nb-print .nb-pic{float:right;width:40%}.nb-print table{border-collapse:collapse;width:100%}.nb-print td,.nb-print th{border:1px solid #888;padding:4px 8px}
+ .nb-print .nb-tag{border:0;background:none;padding:0}.nb-print .nb-tagged{display:none}
+ .nb-print *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
 @media(max-width:799px){.nb.split{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr);gap:8px}.nb-index{grid-template-columns:1fr 1fr;gap:8px}.nb-box{padding:10px;min-height:150px}.nb-tools{flex-wrap:nowrap;overflow-x:auto;top:-8px}.nb-tools>*{flex:none}.nb-pic{float:none;display:block;width:100%;margin:0 0 12px}}`;
 
 const HIGHLIGHT=[['#fff176','Yellow'],['#b9f6ca','Green'],['#b3e5fc','Blue'],['#ffcdd2','Pink']];
@@ -181,6 +192,11 @@ let folders=[],notes=null,listening=false,draw=()=>{},openId=null,flush=()=>{};
 addEventListener('pagehide',()=>flush());
 document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 
+// Order of the cards in the index. Pinned notes always come first.
+const SORTS={created:['Oldest first',(a,b)=>a.created-b.created],recent:['Recently edited',(a,b)=>(b.updated||b.created)-(a.updated||a.created)],title:['Title A–Z',(a,b)=>(a.title||'').localeCompare(b.title||'')]};
+const savedSort=()=>{try{const v=localStorage.getItem('nb-sort');return SORTS[v]?v:'created'}catch{return 'created'}};
+const length=html=>{const n=textOf(html).split(' ').filter(Boolean).length;return `${n} ${n===1?'word':'words'} · ${Math.max(1,Math.round(n/180))} min read`};
+
 // ctx: {esc, D, col (the notes collection), files (the attachments collection), toast, jump(tag)}
 export function notebookView(app,ctx){
  const {esc,D,col,files,toast,jump}=ctx;
@@ -189,7 +205,7 @@ export function notebookView(app,ctx){
  // box holds your writing; the side panel holds an opened file
  const root=app.querySelector('.nb'),box=root.querySelector('.nb-left'),side=root.querySelector('.nb-side'),$=s=>box.querySelector(s);
  const list=terms();
- let layered=false,screen='index',find='',folder='';
+ let layered=false,screen='index',find='',folder='',sort=savedSort();
  const inFolder=c=>folders.some(f=>f.id===c.folderId)?c.folderId:'';
  const siblings=c=>notes.filter(x=>inFolder(x)===inFolder(c));
  const ref=id=>D.doc(col(),id);
@@ -246,7 +262,7 @@ export function notebookView(app,ctx){
  function index(){
   flush();closeFile();screen='index';app.scrollTop=0;
   box.innerHTML=`<header class="d-head"><div><h1>My notebook</h1><p class="nb-where"></p></div></header><div class="nb-bar nb-folder"></div>
-  <input type="search" class="field nb-search" placeholder="Search notes, names, topics" value="${esc(find)}" aria-label="Search notes"><div class="nb-index"></div>`;
+  <div class="nb-find"><input type="search" class="field nb-search" placeholder="Search notes, names, topics" value="${esc(find)}" aria-label="Search notes"><select class="nb-sort" aria-label="Sort notes">${Object.entries(SORTS).map(([k,[name]])=>`<option value="${k}"${k===sort?' selected':''}>${name}</option>`).join('')}</select></div><div class="nb-index"></div>`;
   const grid=$('.nb-index');
   const fill=()=>{
    if(!notes){grid.innerHTML='<div class="spin"></div>';return}
@@ -255,14 +271,15 @@ export function notebookView(app,ctx){
    $('.nb-where').textContent=here?'File: '+here.title:'Make files to sort your notes, or keep notes right here.';
    $('.nb-folder').innerHTML=here?'<button data-f="up">← All files</button><button data-f="rename">Rename file</button><button data-f="remove">Delete file</button>':'<button data-f="new">📁 New file</button>';
    const files_=f?'':folder?`<details class="nb-move-files"><summary>Move a note to another file</summary><div><button class="nb-box nb-dir nb-main-drop" data-dir="" data-initial="⌂" aria-label="Drop here to move a note to the main notebook"><strong>Main notebook</strong><span class="nb-date">Drop here to move it out of this file</span></button>${folders.filter(x=>x.id!==folder).map(x=>`<button class="nb-box nb-dir" data-dir="${x.id}" data-initial="${esc((x.title||'?').trim().charAt(0).toUpperCase())}" aria-label="Drop here to move a note into ${esc(x.title)}"><strong>${esc(x.title)}</strong><span class="nb-date">${notes.filter(c=>c.folderId===x.id).length} notes</span></button>`).join('')}</div></details>`:folders.map(x=>`<button class="nb-box nb-dir" data-dir="${x.id}" data-initial="${esc((x.title||'?').trim().charAt(0).toUpperCase())}" aria-label="Open file ${esc(x.title)}. Drop a note here to move it"><strong>${esc(x.title)}</strong><span class="nb-date">${notes.filter(c=>c.folderId===x.id).length} notes · drop a note to move</span></button>`).join('');
-   const cards=notes.filter(c=>f&&!folder||inFolder(c)===folder).map(c=>{
+   const cards=notes.filter(c=>f&&!folder||inFolder(c)===folder).sort((a,b)=>!!b.pinned-!!a.pinned||SORTS[sort][1](a,b)).map(c=>{
     const text=textOf(c.html),tags=unique(matches(c.title+' . '+text,list));
     if(f&&!`${c.title} ${text} ${tags.map(t=>t.label).join(' ')}`.toLowerCase().includes(f))return '';
-    return `<button class="nb-box" data-open="${c.id}" draggable="true" aria-label="Drag to move ${esc(c.title||'Untitled')} into a file"><small>Note ${number(c)}</small><strong>${esc(c.title||'Untitled')}</strong><span class="nb-date">${written(c)}</span>${c.image?`<img referrerpolicy="no-referrer" src="${esc(c.image)}" alt="">`:''}<p>${esc(text.slice(0,200))}</p>${c.files?.length?`<span class="nb-date">📎 ${c.files.length} ${c.files.length===1?'file':'files'}</span>`:''}${tags.length?`<span class="nb-chips">${tags.slice(0,3).map(t=>`<span>${esc(t.label.split(/[,:]/)[0])}</span>`).join('')}${tags.length>3?`<span>+${tags.length-3}</span>`:''}</span>`:''}</button>`;
+    return `<button class="nb-box" data-open="${c.id}" draggable="true" aria-label="Drag to move ${esc(c.title||'Untitled')} into a file"><small>${c.pinned?'★ Pinned · ':''}Note ${number(c)}</small><strong>${esc(c.title||'Untitled')}</strong><span class="nb-date">${written(c)}</span>${c.image?`<img referrerpolicy="no-referrer" src="${esc(c.image)}" alt="">`:''}<p>${esc(text.slice(0,200))}</p>${c.files?.length?`<span class="nb-date">📎 ${c.files.length} ${c.files.length===1?'file':'files'}</span>`:''}${tags.length?`<span class="nb-chips">${tags.slice(0,3).map(t=>`<span>${esc(t.label.split(/[,:]/)[0])}</span>`).join('')}${tags.length>3?`<span>+${tags.length-3}</span>`:''}</span>`:''}</button>`;
    }).join('');
    grid.innerHTML=files_+cards+(f?'':'<button class="nb-box nb-new" data-new><b>＋</b>New note</button>')||'<p>No note matches.</p>';
   };
   $('.nb-search').oninput=e=>{find=e.target.value;fill()};
+  $('.nb-sort').onchange=e=>{sort=e.target.value;try{localStorage.setItem('nb-sort',sort)}catch{}fill()};
   grid.onclick=e=>{
    if(e.target.closest('[data-new]')){const now=Date.now();enter();return edit({id:String(now),title:'',html:'',image:'',folderId:folder,created:now},true)}
    const d=e.target.closest('[data-dir]');if(d){folder=d.dataset.dir;find='';enter();return index()}
@@ -291,21 +308,29 @@ export function notebookView(app,ctx){
 
  const page=c=>{
   const el=document.createElement('article');el.className='page';
-  el.innerHTML=`<span class="eyebrow">Note ${number(c)} of ${siblings(c).length}</span><h1>${esc(c.title||'Untitled')}</h1><p class="nb-date">${written(c)}</p><div>${c.image?`<img class="nb-pic" referrerpolicy="no-referrer" src="${esc(c.image)}" alt="Picture for ${esc(c.title)}">`:''}<div class="nb-body">${clean(c.html)}</div></div>`;
+  el.innerHTML=`<span class="eyebrow">Note ${number(c)} of ${siblings(c).length}</span><h1>${esc(c.title||'Untitled')}</h1><p class="nb-date">${written(c)} · ${length(c.html)}</p><div>${c.image?`<img class="nb-pic" referrerpolicy="no-referrer" src="${esc(c.image)}" alt="Picture for ${esc(c.title)}">`:''}<div class="nb-body">${clean(c.html)}</div></div>`;
   const tags=tagPage(el.querySelector('.nb-body'),list);
   const all=[...new Map([...unique(matches(c.title,list)),...tags].map(t=>[t.key,t])).values()];
   if(all.length)el.insertAdjacentHTML('beforeend',`<div class="nb-tagged"><small>Tagged in this note</small><div class="nb-chips">${all.map(t=>`<button type="button" data-tag="${esc(t.go)}">${esc(t.label)}</button>`).join('')}</div></div>`);
   return el;
  };
 
+ // Prints only the note; the browser's print box can also save it as a PDF.
+ const print=c=>{
+  const sheet=document.createElement('div');sheet.className='nb-print';sheet.append(page(c));
+  const done=()=>{sheet.remove();document.body.classList.remove('nb-printing');removeEventListener('afterprint',done)};
+  document.querySelector('.nb-print')?.remove();document.body.append(sheet);document.body.classList.add('nb-printing');
+  addEventListener('afterprint',done);window.print();
+ };
+
  function read(id){
   flush();const c=byId(id);if(!c)return toIndex();
   screen='read';openId=id;app.scrollTop=0;
-  box.innerHTML=`<div class="nb-bar"><button data-a="index">← Index</button><button class="primary" data-a="edit">Edit</button><button data-a="del">Delete</button><span class="nb-gap"></span><button data-a="prev">‹ Previous</button><button data-a="next">Next ›</button></div><div class="nb-files"></div><div class="book"></div>`;
+  box.innerHTML=`<div class="nb-bar"><button data-a="index">← Index</button><button class="primary" data-a="edit">Edit</button><button data-a="pin"></button><button data-a="print">Print / PDF</button><button data-a="del">Delete</button><span class="nb-gap"></span><button data-a="prev">‹ Previous</button><button data-a="next">Next ›</button></div><div class="nb-files"></div><div class="book"></div>`;
   const book=$('.book');book.append(page(c));
   let current=c,finish=null;
   const strip=()=>wireFiles($('.nb-files'),current,()=>{});
-  const mark=()=>{$('[data-a=prev]').disabled=number(current)===1;$('[data-a=next]').disabled=number(current)===siblings(current).length};
+  const mark=()=>{$('[data-a=pin]').textContent=current.pinned?'★ Pinned':'☆ Pin';$('[data-a=prev]').disabled=number(current)===1;$('[data-a=next]').disabled=number(current)===siblings(current).length};
   const turn=step=>{
    finish?.();
    const to=siblings(current)[number(current)-1+step];if(!to)return;
@@ -318,11 +343,16 @@ export function notebookView(app,ctx){
    const a=e.target.closest('button')?.dataset.a;if(!a)return;
    if(a==='index')toIndex();
    if(a==='edit')edit(current);
+   if(a==='pin'){
+    const pinned=!current.pinned;current={...current,pinned};notes=notes.map(x=>x.id===current.id?current:x);
+    D.setDoc(ref(current.id),{pinned},{merge:true}).catch(failed);mark();toast(pinned?'Pinned to the top of your notes.':'Unpinned.');
+   }
+   if(a==='print')print(current);
    if(a==='prev')turn(-1);
    if(a==='next')turn(1);
    if(a==='del'&&confirm(`Delete the note “${current.title||'Untitled'}”?`)){
     (current.files||[]).forEach(f=>remove(fileCtx,f));
-    D.deleteDoc(ref(current.id)).catch(failed);notes=notes.filter(x=>x.id!==current.id);toast('Chapter deleted.');toIndex();
+    D.deleteDoc(ref(current.id)).catch(failed);notes=notes.filter(x=>x.id!==current.id);toast('Note deleted.');toIndex();
    }
   };
   book.onclick=e=>{const t=e.target.closest('[data-tag]');if(t)jump(t.dataset.tag)};
@@ -338,7 +368,7 @@ export function notebookView(app,ctx){
   box.innerHTML=`<div class="nb-bar"><button data-a="done" class="primary">✓ Done</button><button data-a="index">← Index</button><label>File <select class="nb-move"><option value="">No file</option>${folders.map(f=>`<option value="${f.id}"${f.id===c.folderId?' selected':''}>${esc(f.title)}</option>`).join('')}</select></label><span class="nb-status" role="status">${isNew?'Saves as you type':'Saved'}</span></div>
   <div class="nb-tools" role="toolbar" aria-label="Formatting">${TOOLS.map(t=>t?`<button type="button" data-cmd="${t[0]}" title="${t[2]}" aria-label="${t[2]}"${t[3]?` class="sw" style="${t[3]}"`:''}>${t[1]}</button>`:'<i class="sep"></i>').join('')}</div>
   <article class="page"><input class="field nb-title" maxlength="200" placeholder="Note title" aria-label="Note title" value="${esc(c.title)}">
-  <div class="nb-photo"></div><div class="nb-files"></div><div class="nb-body nb-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Chapter text" data-hint="Start writing… for example about IRDAI, DRDO or the Kumbh Mela."></div>
+  <div class="nb-photo"></div><div class="nb-files"></div><div class="nb-body nb-edit" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note text" data-hint="Start writing… for example about IRDAI, DRDO or the Kumbh Mela."></div>
   <div class="nb-tagged"><small>Tags found as you write</small><div class="nb-chips"></div></div></article>`;
   const title=$('.nb-title'),body=$('.nb-edit'),photo=$('.nb-photo'),status=$('.nb-status'),tools=$('.nb-tools');
   body.innerHTML=clean(c.html);
