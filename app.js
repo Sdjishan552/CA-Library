@@ -42,11 +42,11 @@ const autoNoteMatch=(x,n)=>{
 };
 const topicChips=x=>{try{return atlasChips(x)}catch(e){console.error(e);toast('Tags could not be shown: '+e.message);return ''}};
 const noteTags=x=>{const explicit=new Set(x.notes||[]),linked=notes.filter(n=>n.created&&!n.folder&&(explicit.has(n.id)||autoNoteMatch(x,n)));return `<div class="topic-note-tags" data-note-topic="${esc(x.title||'')}">${linked.map(n=>`<span class="note-related${explicit.has(n.id)?' manually-linked':''}"><button type="button" data-note="${n.id}">📓 ${noteName(n)}</button>${explicit.has(n.id)?`<button type="button" data-unlink="${n.id}" aria-label="Unlink ${noteName(n)}">Remove</button>`:'<small>Matched</small>'}</span>`).join('')}<select class="topic-note-select" data-link aria-label="Link a note to this topic">${noteOptions()}</select></div>`};
-const closeNotes=()=>{shutNotes?.();shutNotes=null;document.querySelector('.note-dock')?.remove();document.body.classList.remove('notes-open')};
+const closeNotes=()=>{shutNotes?.();shutNotes=null;document.querySelector('.note-dock')?.remove();document.body.classList.remove('notes-open');requestAnimationFrame(()=>layoutVisibleTopicPoints())};
 function openNotes(open){
  closeNotes();
  const dock=document.createElement('aside');dock.className='note-dock';dock.innerHTML='<header><strong>My notes</strong><button type="button">✕ Close</button></header><div></div>';
- document.body.append(dock);document.body.classList.add('notes-open');dock.querySelector('button').onclick=closeNotes;
+ document.body.append(dock);document.body.classList.add('notes-open');requestAnimationFrame(()=>layoutVisibleTopicPoints());dock.querySelector('button').onclick=closeNotes;
  shutNotes=notebookView(dock.lastChild,{esc,D,col:()=>col('notes'),files:()=>col('files'),toast,jump,dock:true,open});
 }
 const show=h=>{app.innerHTML=h;scrollTo(0,0)};
@@ -68,7 +68,7 @@ A.onAuthStateChanged(auth,u=>{
  };
  D.onSnapshot(col('days'),s=>acceptDays(s),e=>{console.error('Firestore listener failed:',e);toast('Could not load live library updates: '+e.message)});
 });
-function go(v){closeNotes();view=v;document.body.classList.remove('topic-editing');app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast),rivers:()=>riversView(app,'in'),bengal:()=>riversView(app,'wb'),whoswho:()=>whoView(app,esc),notebook:()=>notebookView(app,{esc,D,col:()=>col('notes'),files:()=>col('files'),toast,jump}),random:()=>randomView(app,days,{esc,mix,points,fullDate,open:read,back:()=>go('library'),curl,fit,loadImage:loadTopicImage,setFlip:f=>flip=f})})[v]();record({v})}
+function go(v){clearPointLayoutObservers();closeNotes();view=v;document.body.classList.remove('topic-editing');app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast),rivers:()=>riversView(app,'in'),bengal:()=>riversView(app,'wb'),whoswho:()=>whoView(app,esc),notebook:()=>notebookView(app,{esc,D,col:()=>col('notes'),files:()=>col('files'),toast,jump}),random:()=>randomView(app,days,{esc,mix,points,fullDate,open:read,back:()=>go('library'),curl,fit,loadImage:loadTopicImage,setFlip:f=>flip=f})})[v]();record({v})}
 // Opens the atlas or Key people from a tag: "in,r,3" or "who,Name"
 function jump(tag){const [m,t,i]=tag.split(',');if(m==='who'){go('booster');boosterView(app,esc,t);return}go(m==='wb'?'bengal':'rivers');riversView(app,m,{t,i:+i})}
 onBack(s=>{const d=s.v==='read'&&days.find(x=>x.date===s.date);if(d)read(d,Math.min(s.topic,d.items.length));else go(s.v==='read'?'library':s.v)});
@@ -79,6 +79,35 @@ function library(){homeView(app,days,{esc,read,go,sync});scrollTo(0,0)}
 const pointBody=p=>{const m=p.match(/^([^:]{2,40}):\s+(.*)$/),parts=(m?m[2]:p).split(/;\s+/);return `${m?`<strong>${esc(m[1])}</strong>`:''}${parts.length>1?`${esc(parts[0])}<ul>${parts.slice(1).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:esc(parts[0])}`};
 // own=true adds the reader's notes to the end of the list, in their own colour.
 const points=(x,own)=>`<ol class="note-points">${(x.points||[]).map(p=>`<li>${pointBody(p)}</li>`).join('')}${own?(x.extraPoints||[]).map((p,k)=>`<li class="mine" data-mine="${k}"><span class="mine-tag">Added by you</span><span class="mine-text">${esc(p)}</span><span class="mine-actions"><button type="button" data-mine-edit>Edit</button><button type="button" data-mine-del>Delete</button></span></li>`).join(''):''}</ol>`;
+let pointLayoutFrame=0,layoutVisibleTopicPoints=()=>{};
+function clearPointLayoutObservers(){layoutVisibleTopicPoints=()=>{};if(pointLayoutFrame)cancelAnimationFrame(pointLayoutFrame);pointLayoutFrame=0}
+function layoutTopicPoints(page){
+ const content=page?.querySelector('.topic-content');if(!content)return;
+ const wrapper=content.querySelector(':scope > .note-point-columns'),single=content.querySelector(':scope > .note-points');
+ const existingLists=wrapper?[...wrapper.querySelectorAll(':scope > .note-points')]:single?[single]:[];
+ const items=existingLists.flatMap(list=>[...list.children]);if(!items.length)return;
+ let splitAt=items.length;
+ const wideUnsplit=!document.body.classList.contains('notes-open')&&matchMedia('(min-width:1100px)').matches;
+ if(wideUnsplit&&items.length>1&&content.clientHeight>30){
+  const measure=document.createElement('div');measure.className='note-point-columns';Object.assign(measure.style,{position:'fixed',left:'-100000px',top:'0',width:`${content.clientWidth}px`,visibility:'hidden',pointerEvents:'none'});
+  const measureList=document.createElement('ol');measureList.className='note-points';measureList.style.margin='0';measure.append(measureList);
+  for(const item of items)measureList.append(item.cloneNode(true));content.append(measure);
+  const heights=[...measureList.children].map(item=>item.getBoundingClientRect().height);measure.remove();
+  const add=content.querySelector(':scope > .add-point'),available=Math.max(0,content.clientHeight-(add?.getBoundingClientRect().height||0)-20);
+  let used=0;splitAt=0;
+  for(const height of heights){if(splitAt>0&&used+height>available)break;used+=height;splitAt++}
+ }
+ const shouldSplit=wideUnsplit&&splitAt>0&&splitAt<items.length;
+ if(wrapper&&shouldSplit&&existingLists.length===2&&existingLists[0].children.length===splitAt)return;
+ if(!shouldSplit){
+  if(wrapper){const list=document.createElement('ol');list.className='note-points';list.append(...items);wrapper.replaceWith(list)}
+  return;
+ }
+ const columns=document.createElement('div');columns.className='note-point-columns';
+ const left=document.createElement('ol'),right=document.createElement('ol');left.className=right.className='note-points';right.start=splitAt+1;
+ left.append(...items.slice(0,splitAt));right.append(...items.slice(splitAt));columns.append(left,right);
+ if(wrapper)wrapper.replaceWith(columns);else single.replaceWith(columns);
+}
 // A topic saved with a headline but no points or notes.
 const headlineOnly=x=>!x.pic&&![...(x.points||[]),...(x.extraPoints||[])].some(p=>String(p).trim());
 const card=(x,i,date)=>`<article class="card note"><header class="note-head"><span class="note-num">${String(i+1).padStart(2,'0')}</span><h2>${esc(x.title)}</h2></header>${date?`<div class="note-meta">${fullDate(date)}</div>`:''}${points(x)}</article>`;
@@ -168,7 +197,7 @@ function renderTopicImage(container,image,d,index){
 }
 let flip=()=>{};
 addEventListener('keydown',e=>{if(view==='read'&&!e.target.closest('input,textarea,.note-dock')){if(e.key==='ArrowRight')flip(1);if(e.key==='ArrowLeft')flip(-1)}});
-function read(d,start=0){view='read';document.body.classList.remove('topic-editing');document.body.classList.remove('home-screen','add-screen','ca-mode');document.body.classList.add('reading');app.scrollTop=0;
+function read(d,start=0){clearPointLayoutObservers();view='read';document.body.classList.remove('topic-editing');document.body.classList.remove('home-screen','add-screen','ca-mode');document.body.classList.add('reading');app.scrollTop=0;
  const last=d.items.length;let editingTopic=false,arranging=false;record({v:'read',date:d.date,topic:Math.min(Math.max(0,start),last)});
  const page=n=>n===0
   ?`<span class="eyebrow">${fullDate(d.date)}</span><h1>Daily edition</h1><p>Contents · ${last} topics</p>${last>1?`<div class="arrange-bar"><button type="button" data-arrange>${arranging?'✓ Done arranging':'⇅ Arrange order'}</button></div>`:''}${arranging?`<ol class="arrange">${d.items.map((x,i)=>`<li><select data-pos="${i}" aria-label="Position of ${esc(x.title)}">${d.items.map((_,k)=>`<option value="${k}"${k===i?' selected':''}>${k+1}</option>`).join('')}</select><span>${esc(x.title)}</span><button type="button" data-move="${i},-1" aria-label="Move up"${i?'':' disabled'}>▲</button><button type="button" data-move="${i},1" aria-label="Move down"${i<last-1?'':' disabled'}>▼</button></li>`).join('')}</ol>`:`<ol class="contents">${d.items.map((x,i)=>`<li><button data-p="${i+1}"${headlineOnly(x)?' class="bare"':''}>${String(i+1).padStart(2,'0')} &nbsp; ${esc(x.title)}${x.notes?.length?' 📓':''}${headlineOnly(x)?' <span class="bare-tag">Headline only</span>':''}</button></li>`).join('')}</ol>`}`
@@ -177,8 +206,10 @@ function read(d,start=0){view='read';document.body.classList.remove('topic-editi
  const sheet=n=>{const el=document.createElement('article');el.className='page';if(editingTopic&&n>0){el.classList.add('editing');openEditor(el,n-1);return el}try{el.innerHTML=page(n)}catch(e){console.error(e);el.innerHTML=`<h1>This page could not be opened</h1><p>${esc(e.message)}</p>`;return el}if(n===0)el.classList.add('toc-page');if(n>0)loadTopicImage(d,n-1,el.querySelector('.topic-visual'));return el};
  show(`<div class="reader-top"><div class="reader-heading"><div class="reader-title">${fullDate(d.date)}</div><div class="reader-count">${last} topics · Daily edition</div></div><div class="reader-tools"><button class="secondary reader-back" id="back">← Library</button><button class="secondary" id="notes-btn">📓 Notes</button><button class="secondary" id="edit-topic">Edit topic</button><button class="primary reader-save" id="bookmark">☆ Save topic</button><details class="reader-more"><summary>More</summary><div><button type="button" id="del-topic">Delete topic</button><button type="button" id="del">Delete edition</button></div></details></div></div><div class="book"></div><div class="reader-controls"><button class="secondary" id="prev">← Previous</button><button class="quiet" id="toc">Contents</button><button class="primary" id="nxt">Next topic →</button></div><div class="reader-progress"><i></i></div>`);
  const book=$('.book');let n=Math.min(Math.max(0,start),last),finishTurn=null;book.append(sheet(n));
+ const queuePointLayout=()=>{if(pointLayoutFrame)cancelAnimationFrame(pointLayoutFrame);pointLayoutFrame=requestAnimationFrame(()=>{pointLayoutFrame=0;layoutTopicPoints(book.querySelector(':scope > .page:last-of-type'))})};
+ layoutVisibleTopicPoints=queuePointLayout;layoutTopicPoints(book.querySelector(':scope > .page:last-of-type'));
  const backFromEdit=()=>{if(confirm('Discard your changes?'))stopEditing(true);else openLayer(backFromEdit)};
- const stopEditing=fromBack=>{if(fromBack!==true)closeLayer();editingTopic=false;document.body.classList.remove('topic-editing');book.replaceChildren(sheet(n))};
+ const stopEditing=fromBack=>{if(fromBack!==true)closeLayer();editingTopic=false;document.body.classList.remove('topic-editing');book.replaceChildren(sheet(n));layoutTopicPoints(book.querySelector(':scope > .page:last-of-type'))};
  const openEditor=(el,at)=>topicEditor(el,{title:d.items[at].title,points:d.items[at].points||[],toast,cancel:stopEditing,save:async(title,points,shot)=>{
   const pic=shot?keepPicture(shot):'';
   const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===at?{...x,title,points,...(pic?{pic}:{})}:x);
@@ -195,7 +226,7 @@ function read(d,start=0){view='read';document.body.classList.remove('topic-editi
  };
  const changeLinks=async(at,change,message)=>{
   const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===at?{...x,notes:change(x.notes||[])}:x);
-  try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;book.replaceChildren(sheet(n));toast(message)}
+  try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;book.replaceChildren(sheet(n));layoutTopicPoints(book.querySelector(':scope > .page:last-of-type'));toast(message)}
   catch(e){console.error(e);toast('Could not save the link. Please retry.')}
  };
  const near=k=>days[days.findIndex(x=>x.date===d.date)+k];
@@ -203,7 +234,7 @@ function read(d,start=0){view='read';document.body.classList.remove('topic-editi
  const changeNotes=async(at,change,message)=>{
   finishTurn?.();
   const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===at?{...x,extraPoints:change([...(x.extraPoints||[])])}:x);
-  try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;book.replaceChildren(sheet(n));toast(message)}
+  try{await D.updateDoc(D.doc(col('days'),d.date),{items});latest.items=items;d.items=items;book.replaceChildren(sheet(n));layoutTopicPoints(book.querySelector(':scope > .page:last-of-type'));toast(message)}
   catch(e){console.error(e);toast('Could not save your note. Check your connection and retry.')}
  };
 
@@ -211,13 +242,13 @@ function read(d,start=0){view='read';document.body.classList.remove('topic-editi
  const go2=to=>{
   if(editingTopic||to<0||to>last||to===n)return;
   finishTurn?.();
-  const fwd=to>n,old=book.querySelector(':scope>.page'),el=sheet(to);n=to;topicShown(n);mark();book.append(el);
+  const fwd=to>n,old=book.querySelector(':scope>.page'),el=sheet(to);n=to;topicShown(n);mark();book.append(el);layoutTopicPoints(el);
   if(matchMedia('(prefers-reduced-motion:reduce)').matches){old.remove();return}
   finishTurn=curl(book,fwd?old:el,fwd,()=>{old.remove();finishTurn=null});
  };
  flip=step=>{if(editingTopic)return;const to=n+step;if(to>=0&&to<=last)return go2(to);const o=near(step);if(o&&!finishTurn)read(o,step<0?o.items.length:0)};mark();
  $('#prev').onclick=()=>flip(-1);$('#nxt').onclick=()=>flip(1);$('#toc').onclick=()=>go2(0);
- $('#edit-topic').onclick=()=>{if(n===0)return;finishTurn?.();editingTopic=true;openLayer(backFromEdit);document.body.classList.add('topic-editing');book.replaceChildren(sheet(n));scrollTo(0,0)};
+ $('#edit-topic').onclick=()=>{if(n===0)return;finishTurn?.();editingTopic=true;openLayer(backFromEdit);document.body.classList.add('topic-editing');book.replaceChildren(sheet(n));layoutTopicPoints(book.querySelector(':scope > .page:last-of-type'));scrollTo(0,0)};
  $('#bookmark').onclick=async()=>{if(n===0)return;const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===n-1?{...x,bookmarked:!x.bookmarked}:x);latest.items=items;d.items=items;try{await D.updateDoc(D.doc(col('days'),d.date),{items});mark();toast(items[n-1].bookmarked?'Topic saved for revision.':'Topic removed from saved topics.')}catch(e){console.error(e);toast('Could not save this topic. Please retry.')}};
  book.onchange=e=>{const s=e.target.closest('[data-pos]');if(s)moveTopic(+s.dataset.pos,+s.value);const l=e.target.closest('[data-link]');if(l?.value){finishTurn?.();changeLinks(n-1,a=>[...new Set([...a,l.value])],'Note linked.')}};
  book.onclick=e=>{
@@ -232,7 +263,7 @@ function read(d,start=0){view='read';document.body.classList.remove('topic-editi
    const k=+note.dataset.mine,at=n-1;
    if(e.target.closest('[data-mine-edit]')){note.innerHTML=`<form class="mine-form"><textarea maxlength="1200" required aria-label="Edit your note">${esc(d.items[at].extraPoints[k])}</textarea><span class="mine-actions"><button type="submit" class="primary">Save</button><button type="button" data-mine-cancel>Cancel</button></span></form>`;note.querySelector('textarea').focus();return}
    if(e.target.closest('[data-mine-del]')){if(confirm('Delete this note?'))changeNotes(at,list=>list.filter((_,i)=>i!==k),'Note deleted.');return}
-   if(e.target.closest('[data-mine-cancel]')){book.replaceChildren(sheet(n));return}
+   if(e.target.closest('[data-mine-cancel]')){book.replaceChildren(sheet(n));layoutTopicPoints(book.querySelector(':scope > .page:last-of-type'));return}
   }
   const t=e.target.closest('[data-p]');if(t)go2(+t.dataset.p);};
  book.onsubmit=async e=>{if(e.target.matches('.image-search-form')){e.preventDefault();const term=e.target.querySelector('.image-query').value.trim();if(term)loadTopicImage(d,n-1,e.target.closest('.topic-visual'),true,term);return}if(!e.target.matches('.point-form,.mine-form'))return;e.preventDefault();const text=e.target.querySelector('textarea').value.trim();if(!text)return;if(e.target.matches('.mine-form')){const k=+e.target.closest('li.mine').dataset.mine;changeNotes(n-1,list=>(list[k]=text,list),'Note updated.')}else changeNotes(n-1,list=>[...list,text],'Your note was added.')};
