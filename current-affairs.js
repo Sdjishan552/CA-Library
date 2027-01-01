@@ -159,8 +159,8 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate,ke
   clearTimeout(d.timer);
   // Also runs just after leaving the screen, so the last words typed are not lost.
   if(!drafts.includes(d))return;
-  const {id,date,title,content,images,shot}=d;
-  (isEmpty(d)?removeDraft(id):putDraft({id,date,title,content,images,shot})).catch(warn);
+  const {id,date,title,content,images,shot,crops}=d;
+  (isEmpty(d)?removeDraft(id):putDraft({id,date,title,content,images,shot,crops})).catch(warn);
  };
  const later=d=>{clearTimeout(d.timer);d.timer=setTimeout(persist,300,d)};
  const newDraft=()=>{
@@ -201,12 +201,13 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate,ke
   form.oninput=changed;date.onchange=()=>{chosenDate=date.value;changed()};
   form.querySelectorAll('.ca-part').forEach(part=>{
    const key=part.dataset.part;
-   parts[key]=setup(part,{busy,toast,changed,keep:blob=>{if(blob)d.images[key]=blob;else delete d.images[key];persist(d);bar()},picture:data=>{
+   const cropped=crop=>{d.crops??={};if(crop)d.crops[key]={...crop};else delete d.crops[key];persist(d)};
+   parts[key]=setup(part,{busy,toast,changed,cropped,keep:blob=>{if(blob)d.images[key]=blob;else delete d.images[key];persist(d);bar()},picture:data=>{
     if(data){for(const k in parts)if(k!==key)parts[k].off();d.shot={key,data}}else if(d.shot?.key===key)delete d.shot;
     persist(d);bar();
    }});
    if(d.shot?.key===key)parts[key].restorePicture();
-   if(d.images[key])parts[key].setImage(d.images[key],true);
+   if(d.images[key])parts[key].setImage(d.images[key],true,d.crops?.[key]);
   });
   form.querySelector('[data-back]').onclick=back;
   wireGrid(form);
@@ -301,7 +302,8 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate,ke
  });
 }
 
-function setup(part,{busy,toast,keep,changed,picture}){
+// cropped() is told whenever the crop changes, so it can be kept until the news is saved.
+function setup(part,{busy,toast,keep,changed,picture,cropped=()=>{}}){
  const key=part.dataset.part,q=s=>part.querySelector(s);
  const stage=q('.ca-stage'),field=q('.ca-text'),drop=q('.ca-drop'),tools=q('.ca-crop'),canvas=q('canvas'),ctx=canvas.getContext('2d'),status=q('.ca-status');
  // crop is held in canvas pixels. version changes whenever the image does, so late results are ignored.
@@ -375,23 +377,25 @@ function setup(part,{busy,toast,keep,changed,picture}){
 
  const reset=()=>{
   off();
-  version++;clearTimeout(timer);image=null;crop=null;start=null;busy.delete(key);
+  version++;clearTimeout(timer);cropped(null);image=null;crop=null;start=null;busy.delete(key);
   tools.hidden=true;drop.hidden=false;status.textContent='';
   part.querySelectorAll('input[type=file]').forEach(i=>i.value='');
  };
 
- const setImage=(blob,restore)=>{
+ const setImage=(blob,restore,saved)=>{
   if(!blob?.type.startsWith('image/'))return toast('Choose or paste an image.');
-  if(!restore)keep(blob);
+  if(!restore){cropped(null);keep(blob)}
   const mine=++version,img=new Image(),url=URL.createObjectURL(blob);
   img.onload=()=>{
    URL.revokeObjectURL(url);
    if(mine!==version)return;
    clearTimeout(timer);image=img;fresh=true;crop=null;start=null;busy.delete(key);
+   const kept=saved&&{...saved};
    const scale=Math.min(1,1600/img.naturalWidth,1600/img.naturalHeight);
    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
    drop.hidden=true;tools.hidden=false;
-   status.textContent='Image ready. Drag over the text you want.';
+   crop=kept||null;
+   status.textContent=crop?'Your crop is kept until you save this news.':'Image ready. Drag over the text you want.';
    fitImage();
    if(only&&!restore)capture();
   };
@@ -417,9 +421,10 @@ function setup(part,{busy,toast,keep,changed,picture}){
  canvas.onpointerdown=e=>{
   if(!image||e.button)return;e.preventDefault();canvas.focus({preventScroll:true});
   const p=point(e),h=hit(p);
+  const prev=crop,wasFresh=fresh;
   if(!h){crop=null;fresh=true}
   clearTimeout(timer);
-  start={p,h,from:crop&&{...crop}};canvas.setPointerCapture(e.pointerId);draw();
+  start={p,h,from:crop&&{...crop},prev,wasFresh};canvas.setPointerCapture(e.pointerId);draw();
  };
  canvas.onpointermove=e=>{
   const p=point(e);
@@ -437,15 +442,18 @@ function setup(part,{busy,toast,keep,changed,picture}){
  };
  // Letting go of the mouse reads the cropped area, if the crop is new or has changed.
  const release=()=>{
-  if(!start)return;const {from}=start;start=null;
+  if(!start)return;const {h,from,prev,wasFresh}=start;start=null;
   if(crop&&(crop.w<8*unit()||crop.h<8*unit()))crop=null;
-  draw();
-  if(only)capture();
-  else if(crop&&(busy.has(key)||!from||['x','y','w','h'].some(k=>crop[k]!==from[k])))readCrop();
+  // A single click beside the crop does not remove it. "Clear crop" or Esc does.
+  const kept=!h&&!crop&&!!prev;
+  if(kept){crop=prev;fresh=wasFresh}
+  draw();cropped(crop);
+  if(only){if(!kept)capture()}
+  else if(crop&&(kept?busy.has(key)&&!running:busy.has(key)||!from||['x','y','w','h'].some(k=>crop[k]!==from[k])))readCrop();
   else if(!crop&&!running)busy.delete(key);
  };
  canvas.onpointerup=release;
- canvas.onpointercancel=()=>{start=null;draw()};
+ canvas.onpointercancel=()=>{if(start){crop=start.prev;fresh=start.wasFresh}start=null;draw()};
  // Arrow keys read once you stop pressing them.
  const readSoon=()=>{clearTimeout(timer);if(only)return capture();busy.add(key);timer=setTimeout(readCrop,800)};
  canvas.onkeydown=e=>{
@@ -458,11 +466,11 @@ function setup(part,{busy,toast,keep,changed,picture}){
   const step=(e.shiftKey?10:1)*unit();
   crop.x=clamp(crop.x+move[0]*step,0,canvas.width-crop.w);
   crop.y=clamp(crop.y+move[1]*step,0,canvas.height-crop.h);
-  draw();readSoon();
+  draw();cropped(crop);readSoon();
  };
 
  // Clears the crop and drops any reading still waiting or in progress.
- const stop=()=>{clearTimeout(timer);version++;crop=null;busy.delete(key);status.textContent='';draw()};
+ const stop=()=>{clearTimeout(timer);version++;crop=null;cropped(null);busy.delete(key);status.textContent='';draw()};
 
  q('[data-act=clear]').onclick=()=>{stop();if(only)capture()};
  q('[data-act=picture]').onclick=()=>{
