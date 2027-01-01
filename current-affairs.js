@@ -331,15 +331,21 @@ function setup(part,{busy,toast,keep,changed,picture}){
    const s=getComputedStyle(stage),padX=parseFloat(s.paddingLeft)+parseFloat(s.paddingRight),padY=parseFloat(s.paddingTop)+parseFloat(s.paddingBottom);
    k=Math.min((stage.clientWidth-padX-8)/canvas.width,Math.max(240,innerHeight*.75)/canvas.height,3);
    const border=stage.offsetHeight-stage.clientHeight;
-   stage.style.height=Math.ceil(canvas.height*k+padY+8+(s.boxSizing==='border-box'?border:-padY))+'px';
+   const height=Math.ceil(canvas.height*k+padY+8+(s.boxSizing==='border-box'?border:-padY))+'px';
+   if(stage.style.height!==height)stage.style.height=height;
   }else{
-   stage.style.height='';
+   if(stage.style.height)stage.style.height='';
    k=Math.min((stage.clientWidth-8)/canvas.width,(stage.clientHeight-8)/canvas.height,3);
   }
-  canvas.style.width=Math.floor(canvas.width*k)+'px';canvas.style.height=Math.floor(canvas.height*k)+'px';
+  const width=Math.floor(canvas.width*k)+'px',height=Math.floor(canvas.height*k)+'px';
+  if(canvas.style.width!==width)canvas.style.width=width;
+  if(canvas.style.height!==height)canvas.style.height=height;
   draw();
  };
- new ResizeObserver(fitImage).observe(stage);
+ // ResizeObserver callbacks must not resize their observed element in the same frame.
+ let fitFrame=0;
+ const scheduleFit=()=>{if(fitFrame)return;fitFrame=requestAnimationFrame(()=>{fitFrame=0;fitImage()})};
+ const fitObserver=new ResizeObserver(scheduleFit);fitObserver.observe(stage);
 
  const press=on=>{only=on;const b=q('[data-act=picture]');b.setAttribute('aria-pressed',on);b.textContent=on?'✓ Saving as picture':'🖼 Save as picture (no text)';b.classList.toggle('primary',on)};
  // The cropped area, or the whole image when there is no crop
