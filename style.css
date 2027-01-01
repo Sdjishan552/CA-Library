@@ -805,16 +805,10 @@ body.reading main#app{padding-top:8px;padding-bottom:8px}
  .note-dock .nb .book>.page *{touch-action:auto}
 }
 
-/* Use the open article width for a second point column on larger screens. */
-@media(min-width:1100px){
- .reading .topic-content>.note-point-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:clamp(14px,1.8vw,26px);min-width:0}
- .reading .topic-content>.note-point-columns>.note-points{min-width:0;margin:0;padding-left:24px}
- .reading .topic-content>.note-point-columns>.note-points>li{break-inside:avoid;overflow-wrap:anywhere}
-}
-@media(max-width:1099px){
- .reading .topic-content>.note-point-columns{display:contents}
- .reading .topic-content>.note-point-columns>.note-points{margin:0}
-}
+/* Two point columns. point-columns.js decides when to use them and how to share the points. */
+.reading .topic-content>.note-point-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;column-gap:clamp(18px,2vw,30px);min-width:0}
+.reading .topic-content>.note-point-columns>.note-points{min-width:0;margin:0;padding-left:26px}
+.reading .topic-content .note-points>li{overflow-wrap:anywhere}
 
 /* Batch move controls for the daily edition contents index. */
 .reading .edition-move-tools{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:8px 0 10px;padding:8px 10px;border:1px solid #ddd6fb;border-radius:10px;background:#faf8ff}
@@ -824,3 +818,17 @@ body.reading main#app{padding-top:8px;padding-bottom:8px}
 .reading .contents li>.contents-check{display:grid;flex:none;place-items:center;width:34px;min-height:38px;margin:0;border:0;background:transparent;cursor:pointer}
 .reading .contents-check input{width:18px;height:18px;margin:0;accent-color:#5b46c8;cursor:pointer}
 .reading .contents li>.contents-open{flex:1;min-width:0;width:auto;text-align:left}
+
+/* Phones: the whole news page scrolls as one column, so the points are not squeezed under the picture. */
+@media(max-width:799px){
+ .reading .page:not(.toc-page):not(.editing){display:block;overflow-x:hidden;overflow-y:auto}
+ .reading .page:not(.toc-page):not(.editing)>.topic-layout{display:block;overflow:visible}
+ .reading .page:not(.toc-page):not(.editing) .topic-content{overflow:visible;padding:0;margin-top:10px}
+}
+
+/* "No picture found": keep the search box inside its frame. */
+.image-unavailable{min-width:0;font-size:.85rem;line-height:1.45}
+.image-unavailable .image-search-form{flex-direction:column;width:100%;margin:0}
+.image-unavailable .image-search-form input,.image-unavailable .image-search-form button{width:100%;min-width:0;padding:6px 10px}
+.image-unavailable .retry-image{padding:2px 6px}
+@media(max-width:799px){.reading .page .image-unavailable{min-height:0}}
