@@ -165,8 +165,11 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate,ke
  };
 
  const bar=()=>{
+  const priorScroll=chips.scrollLeft;
   chips.innerHTML=drafts.map((d,i)=>`<button type="button" data-page="${i}" class="${i===at?'on':''}${isEmpty(d)?'':' held'}" aria-label="News ${i+1}${isEmpty(d)?', empty':', not saved yet'}"${i===at?' aria-current="page"':''}>${i+1}</button>`).join('');
-  chips.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  chips.scrollLeft=priorScroll;
+  const active=chips.querySelector('.on');
+  if(active){const visible=chips.getBoundingClientRect(),chip=active.getBoundingClientRect();if(chip.left<visible.left)chips.scrollLeft-=visible.left-chip.left;else if(chip.right>visible.right)chips.scrollLeft+=chip.right-visible.right}
   const waiting=drafts.filter(d=>!isEmpty(d)).length;
   root.querySelector('.ca-count').textContent=waiting?`${waiting} waiting to be saved`:'Nothing waiting';
   root.querySelector('[data-go="-1"]').disabled=at===0;
