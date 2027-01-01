@@ -804,3 +804,14 @@ body.reading main#app{padding-top:8px;padding-bottom:8px}
  .note-dock .nb .book>.page{display:block!important;flex:none!important;height:auto!important;min-height:0!important;overflow:visible!important;touch-action:auto!important;transform:none!important}
  .note-dock .nb .book>.page *{touch-action:auto}
 }
+
+/* Use the open article width for a second point column on larger screens. */
+@media(min-width:1100px){
+ .reading .topic-content>.note-point-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:clamp(14px,1.8vw,26px);min-width:0}
+ .reading .topic-content>.note-point-columns>.note-points{min-width:0;margin:0;padding-left:24px}
+ .reading .topic-content>.note-point-columns>.note-points>li{break-inside:avoid;overflow-wrap:anywhere}
+}
+@media(max-width:1099px){
+ .reading .topic-content>.note-point-columns{display:contents}
+ .reading .topic-content>.note-point-columns>.note-points{margin:0}
+}
