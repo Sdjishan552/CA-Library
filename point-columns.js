@@ -1,6 +1,6 @@
 // Lays out the points of a news page.
 // Desktop: two columns. If everything fits without scrolling, the left column is filled first, then the right.
-// If it is too long for both, the points are shared equally (right takes the extra one) and the area scrolls.
+// If it is too long for both, the points are shared so that both columns are about the same height and the area scrolls.
 // Phones and narrow areas (such as beside the notes panel): one column.
 const ONE_COLUMN='(max-width:899px), (pointer:coarse) and (max-height:600px)';
 const MIN_WIDTH=560;
@@ -9,8 +9,16 @@ const MIN_WIDTH=560;
 export function splitColumns(heights,available){
  let used=0,k=0;
  while(k<heights.length&&used+heights[k]<=available)used+=heights[k++];
- const rest=heights.slice(k).reduce((a,b)=>a+b,0);
- return k>0&&rest<=available?k:Math.floor(heights.length/2);
+ const total=heights.reduce((a,b)=>a+b,0);
+ if(k===heights.length||(k>0&&total-used<=available))return k;
+ // Too long for both: break where the two columns come closest to the same height.
+ let left=0,best=1,gap=Infinity;
+ for(let i=0;i<heights.length-1;i++){
+  left+=heights[i];
+  const difference=Math.abs(total-2*left);
+  if(difference<gap){gap=difference;best=i+1}
+ }
+ return best;
 }
 
 const tall=el=>{const s=getComputedStyle(el);return el.offsetHeight+parseFloat(s.marginTop)+parseFloat(s.marginBottom)};
