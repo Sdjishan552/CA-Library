@@ -832,3 +832,26 @@ body.reading main#app{padding-top:8px;padding-bottom:8px}
 .image-unavailable .image-search-form input,.image-unavailable .image-search-form button{width:100%;min-width:0;padding:6px 10px}
 .image-unavailable .retry-image{padding:2px 6px}
 @media(max-width:799px){.reading .page .image-unavailable{min-height:0}}
+
+/* Reader motion and touch feedback. The layout and colours are unchanged. */
+.reading button,.reading summary{transition:background-color .16s,border-color .16s,color .16s,transform .12s}
+.reading button:not(:disabled):active,.reading summary:active{transform:scale(.97)}
+.reading .page.arrive .note-points>li{animation:arrive .42s cubic-bezier(.2,.8,.2,1) both;animation-delay:.12s}
+.reading .page.arrive .note-points>li:nth-child(2){animation-delay:.17s}.reading .page.arrive .note-points>li:nth-child(3){animation-delay:.22s}
+.reading .page.arrive .note-points>li:nth-child(n+4){animation-delay:.27s}
+.reading .page.arrive .contents>li{animation:arrive .36s cubic-bezier(.2,.8,.2,1) both}
+.reading .page .topic-image{animation:reader-fade .4s}
+.reading .reader-more[open]>div{animation:arrive .18s ease-out}
+.reading .reader-progress i{transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+@keyframes arrive{from{opacity:0;transform:translateY(10px)}}
+@keyframes reader-fade{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){.reading *{animation:none!important;transition:none!important}}
+@media(max-width:799px){
+ .reading .reader-top{position:relative;z-index:6}
+ .reading .reader-tools{flex-wrap:wrap!important;overflow:visible!important;padding:0}
+ .reading .reader-tools>*{flex:1 0 auto}
+ .reading .reader-tools>button{min-width:0;white-space:nowrap}
+ .reading .reader-more>summary{justify-content:center}
+ .reading .reader-more>div{min-width:230px}
+ .reading .reader-more>div button{text-align:left}
+}
