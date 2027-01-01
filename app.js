@@ -76,7 +76,7 @@ A.onAuthStateChanged(auth,u=>{
  nav.hidden=!u;
  if(u)autoUpdate();
  if(u)D.onSnapshot(col('notes'),s=>{notes=s.docs.map(d=>d.data());document.querySelectorAll('[data-link]').forEach(e=>e.innerHTML=noteOptions());document.querySelectorAll('.topic-note-tags[data-note-topic]').forEach(el=>{const title=el.dataset.noteTopic,x=days.flatMap(d=>d.items).find(i=>i.title===title);if(x)el.outerHTML=noteTags(x)})},e=>console.info(e));
- else closeNotes();
+ else{closeNotes();document.body.classList.remove('dr','dr-overview')}
  if(!u){show(`<section class="welcome"><div class="welcome-copy"><span class="eyebrow">Your personal study desk</span><h1>Make current affairs easier to revisit.</h1><p>Keep each day’s notes in one calm, searchable library. Sign in to open your study space.</p><button id="in" class="primary">Continue with Google</button></div><div class="welcome-action"><img src="icon-192.png" alt="CA Library"></div></section>`);
   $('#in').onclick=()=>A.signInWithPopup(auth,new A.GoogleAuthProvider()).catch(e=>toast(e.message));return}
  sync=async force=>{
@@ -85,7 +85,7 @@ A.onAuthStateChanged(auth,u=>{
  };
  D.onSnapshot(col('days'),s=>acceptDays(s),e=>{console.error('Firestore listener failed:',e);toast('Could not load live library updates: '+e.message)});
 });
-function go(v){stopWatching();closeNotes();view=v;document.body.classList.remove('topic-editing');app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast),rivers:()=>riversView(app,'in'),bengal:()=>riversView(app,'wb'),whoswho:()=>whoView(app,esc),notebook:()=>notebookView(app,{esc,D,col:()=>col('notes'),files:()=>col('files'),toast,jump}),random:()=>randomView(app,days,{esc,mix,points,fullDate,open:read,back:()=>go('library'),curl,fit:layoutPoints,watch:book=>{stopWatching=watchPoints(book)},loadImage:loadTopicImage,setFlip:f=>flip=f})})[v]();record({v})}
+function go(v){stopWatching();closeNotes();view=v;document.body.classList.remove('topic-editing');app.scrollTop=0;document.body.classList.remove('ca-mode');document.body.classList.remove('reading','dr','dr-overview');document.body.classList.toggle('home-screen',v==='library');document.body.classList.toggle('add-screen',v==='add');nav.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));({library,add,search,saved,test:()=>quizView(app,days,esc),booster:()=>boosterView(app,esc),export:()=>exportView(app,days,toast),rivers:()=>riversView(app,'in'),bengal:()=>riversView(app,'wb'),whoswho:()=>whoView(app,esc),notebook:()=>notebookView(app,{esc,D,col:()=>col('notes'),files:()=>col('files'),toast,jump}),random:()=>randomView(app,days,{esc,mix,points,fullDate,open:read,back:()=>go('library'),curl,fit:layoutPoints,watch:book=>{stopWatching=watchPoints(book)},loadImage:loadTopicImage,setFlip:f=>flip=f})})[v]();record({v})}
 // Opens the atlas or Key people from a tag: "in,r,3" or "who,Name"
 function jump(tag){const [m,t,i]=tag.split(',');if(m==='who'){go('booster');boosterView(app,esc,t);return}go(m==='wb'?'bengal':'rivers');riversView(app,m,{t,i:+i})}
 onBack(s=>{const d=s.v==='read'&&days.find(x=>x.date===s.date);if(d)read(d,Math.min(s.topic,d.items.length));else go(s.v==='read'?'library':s.v)});
@@ -190,19 +190,56 @@ function renderTopicImage(container,image,d,index){
 }
 let flip=()=>{};
 addEventListener('keydown',e=>{if((view==='read'||view==='random')&&!e.target.closest('input,textarea,select,.note-dock')&&!document.querySelector('dialog[open]')){if(e.key==='ArrowRight')flip(1);if(e.key==='ArrowLeft')flip(-1)}});
-function read(d,start=0){stopWatching();view='read';document.body.classList.remove('topic-editing');document.body.classList.remove('home-screen','add-screen','ca-mode');document.body.classList.add('reading');app.scrollTop=0;
+// ---- Daily reader ----
+// Which topics have been opened, kept on this device only.
+const readMarks=date=>{try{return new Set(JSON.parse(localStorage.getItem('dr-read'))?.[date]||[])}catch{return new Set()}};
+const markRead=(date,title)=>{try{const all=JSON.parse(localStorage.getItem('dr-read'))||{};all[date]=[...new Set([...(all[date]||[]),title])];localStorage.setItem('dr-read',JSON.stringify(Object.fromEntries(Object.entries(all).sort().slice(-90))))}catch{}};
+// Text size and colour of the reading page.
+const SIZES=[.95,1.06,1.18,1.32], THEMES=[['light','Light'],['sepia','Sepia'],['night','Night']];
+const prefs=(()=>{try{return {size:1,theme:'light',...JSON.parse(localStorage.getItem('dr-prefs'))}}catch{return {size:1,theme:'light'}}})();
+const applyPrefs=()=>{document.body.style.setProperty('--dr-size',(SIZES[prefs.size]||SIZES[1])+'rem');document.body.dataset.drTheme=prefs.theme};
+const savePrefs=()=>{applyPrefs();try{localStorage.setItem('dr-prefs',JSON.stringify(prefs))}catch{}};
+const calm=()=>matchMedia('(prefers-reduced-motion:reduce)').matches;
+// The new page glides in over the old one. Returns a function that finishes at once.
+function glide(old,el,forward,done){
+ const x=forward?48:-48,timing={duration:340,easing:'cubic-bezier(.2,.8,.2,1)',fill:'both'};
+ const moves=[old.animate([{opacity:1,transform:'none'},{opacity:0,transform:`translateX(${-x/2}px)`}],{...timing,duration:200}),
+  el.animate([{opacity:0,transform:`translateX(${x}px)`},{opacity:1,transform:'none'}],timing)];
+ let over=false;
+ const finish=()=>{if(over)return;over=true;moves.forEach(m=>m.cancel());done()};
+ moves[1].onfinish=finish;return finish;
+}
+const dayName=d=>new Date(d+'T12:00').toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
+
+function read(d,start=0){stopWatching();view='read';document.body.classList.remove('topic-editing','home-screen','add-screen','ca-mode','reading');document.body.classList.add('dr');applyPrefs();app.scrollTop=0;
  const last=d.items.length;let editingTopic=false,arranging=false;const selectedForMove=new Set();record({v:'read',date:d.date,topic:Math.min(Math.max(0,start),last)});
- const page=n=>n===0
-  ?`<span class="eyebrow">${fullDate(d.date)}</span><h1>Daily edition</h1><p>Contents · ${last} topics</p>${last>1?`<div class="arrange-bar"><button type="button" data-arrange>${arranging?'✓ Done arranging':'⇅ Arrange order'}</button></div>`:''}${arranging?`<ol class="arrange">${d.items.map((x,i)=>`<li><select data-pos="${i}" aria-label="Position of ${esc(x.title)}">${d.items.map((_,k)=>`<option value="${k}"${k===i?' selected':''}>${k+1}</option>`).join('')}</select><span>${esc(x.title)}</span><button type="button" data-move="${i},-1" aria-label="Move up"${i?'':' disabled'}>▲</button><button type="button" data-move="${i},1" aria-label="Move down"${i<last-1?'':' disabled'}>▼</button></li>`).join('')}</ol>`:`<div class="edition-move-tools"><span class="edition-select-count">0 selected</span><button type="button" data-select-all>Select all</button><button type="button" class="primary" data-move-selected disabled>Move selected to date…</button></div><ol class="contents">${d.items.map((x,i)=>`<li><label class="contents-check"><input type="checkbox" data-select-topic="${i}" aria-label="Select ${esc(x.title)}"${selectedForMove.has(i)?' checked':''}></label><button class="contents-open${headlineOnly(x)?' bare':''}" data-p="${i+1}">${String(i+1).padStart(2,'0')} &nbsp; ${esc(x.title)}${x.notes?.length?' 📓':''}${headlineOnly(x)?' <span class="bare-tag">Headline only</span>':''}</button></li>`).join('')}</ol>`}`
-  :`<div class="topic-kicker"><span class="eyebrow">Topic ${n} of ${last}</span>${noteTags(d.items[n-1])}</div><h1>${esc(d.items[n-1].title)}</h1><div class="topic-layout"><aside class="topic-aside"><figure class="topic-visual" data-date="${d.date}" data-topic="${n-1}"><div class="image-loading"><span class="image-pulse"></span><span>Finding a related image…</span></div></figure>${topicChips(d.items[n-1])}</aside><div class="topic-content">${points(d.items[n-1],true)}<details class="add-point"><summary>＋ Add my own point</summary><form class="point-form"><label for="personal-point">Add information you want to remember</label><textarea id="personal-point" maxlength="1200" placeholder="Write your note for this topic…" required></textarea><div class="point-actions"><small>Saved with this topic in your library.</small><button class="primary" type="submit">Save point</button></div></form></details></div></div><footer class="page-footer"><span>${fullDate(d.date)}</span><span>${n} / ${last}</span></footer>`;
+ const num=i=>String(i+1).padStart(2,'0');
+ const preview=x=>{const t=(x.points||[]).join(' · ');return t.length>150?t.slice(0,150)+'…':t};
+ const overview=()=>{
+  const seen=readMarks(d.date),done=d.items.filter(x=>seen.has(x.title)).length,next=d.items.findIndex(x=>!seen.has(x.title));
+  const head=`<header class="dr-hero"><span class="dr-label">Daily edition</span><h1>${fullDate(d.date)}</h1><p>${last} ${last===1?'topic':'topics'} · ${done} read</p><div class="dr-hero-actions">${arranging?'':`<button type="button" class="dr-primary" data-p="${next<0?1:next+1}">${done&&next>=0?'Continue reading':next<0?'Read again':'Start reading'} →</button>`}<button type="button" data-arrange>${arranging?'✓ Done':'Manage topics'}</button></div></header>`;
+  if(arranging)return head+`<div class="dr-manage-bar"><span class="edition-select-count">${selectedForMove.size} selected</span><button type="button" data-select-all>${selectedForMove.size===last?'Clear selection':'Select all'}</button><button type="button" class="dr-primary" data-move-selected${selectedForMove.size?'':' disabled'}>Move to date…</button></div><ol class="dr-manage">${d.items.map((x,i)=>`<li><input type="checkbox" data-select-topic="${i}" aria-label="Select ${esc(x.title)}"${selectedForMove.has(i)?' checked':''}><select data-pos="${i}" aria-label="Position of ${esc(x.title)}">${d.items.map((_,k)=>`<option value="${k}"${k===i?' selected':''}>${k+1}</option>`).join('')}</select><span>${esc(x.title)}</span><button type="button" data-move="${i},-1" aria-label="Move up"${i?'':' disabled'}>▲</button><button type="button" data-move="${i},1" aria-label="Move down"${i<last-1?'':' disabled'}>▼</button></li>`).join('')}</ol>`;
+  return head+`<ol class="dr-cards">${d.items.map((x,i)=>`<li style="--i:${Math.min(i,12)}"><button type="button" data-p="${i+1}" class="${seen.has(x.title)?'seen':''}${headlineOnly(x)?' bare':''}"><span class="dr-num">${seen.has(x.title)?'✓':num(i)}</span><span class="dr-card-text"><strong>${esc(x.title)}</strong>${headlineOnly(x)?'<span class="bare-tag">Headline only</span>':`<span class="dr-preview">${esc(preview(x))}</span>`}</span><span class="dr-flags">${x.bookmarked?'<i title="Saved">★</i>':''}${x.notes?.length?'<i title="Has notes">📓</i>':''}</span></button></li>`).join('')}</ol>`;
+ };
+ const upNext=n=>n<last?`<button type="button" class="dr-next" data-p="${n+1}"><small>Up next</small><strong>${esc(d.items[n].title)}</strong><span aria-hidden="true">→</span></button>`
+  :near(1)?`<button type="button" class="dr-next" data-flip="1"><small>Edition finished · next day</small><strong>${fullDate(near(1).date)}</strong><span aria-hidden="true">→</span></button>`
+  :`<button type="button" class="dr-next" data-p="0"><small>Edition finished</small><strong>Back to all topics</strong><span aria-hidden="true">↑</span></button>`;
+ const topic=n=>{const x=d.items[n-1];
+  return `<div class="dr-sheet"><span class="dr-label">Topic ${n} of ${last}</span><h1>${esc(x.title)}</h1><figure class="topic-visual" data-date="${d.date}" data-topic="${n-1}"><div class="image-loading"><span class="image-pulse"></span><span>Finding a related image…</span></div></figure><div class="topic-content">${headlineOnly(x)?'<p class="dr-none">Only the headline is saved. Add your own point below, or use ⋯ → Edit topic.</p>':''}${points(x,true)}<details class="add-point"><summary>＋ Add my own point</summary><form class="point-form"><label for="personal-point">Add information you want to remember</label><textarea id="personal-point" maxlength="1200" placeholder="Write your note for this topic…" required></textarea><div class="point-actions"><small>Saved with this topic in your library.</small><button class="primary" type="submit">Save point</button></div></form></details></div><section class="dr-related" aria-label="Related"><h2>Related</h2>${noteTags(x)}${topicChips(x)}</section>${upNext(n)}</div>`};
  // A fault in tagging must never stop a news page from opening
- const sheet=n=>{const el=document.createElement('article');el.className='page';if(editingTopic&&n>0){el.classList.add('editing');openEditor(el,n-1);return el}try{el.innerHTML=page(n)}catch(e){console.error(e);el.innerHTML=`<h1>This page could not be opened</h1><p>${esc(e.message)}</p>`;return el}if(n===0)el.classList.add('toc-page');if(n>0)loadTopicImage(d,n-1,el.querySelector('.topic-visual'));return el};
- show(`<div class="reader-top"><div class="reader-heading"><div class="reader-title">${fullDate(d.date)}</div><div class="reader-count">${last} topics · Daily edition</div></div><div class="reader-tools"><button class="secondary reader-back" id="back">← Library</button><button class="secondary" id="notes-btn">📓 Notes</button><button class="secondary" id="edit-topic">Edit topic</button><button class="primary reader-save" id="bookmark">☆ Save topic</button><details class="reader-more"><summary>More</summary><div><button type="button" id="move-topic">Move this topic to date…</button><button type="button" id="move-edition">Move this edition to date…</button><button type="button" id="del-topic">Delete topic</button><button type="button" id="del">Delete edition</button></div></details></div></div><div class="book"></div><div class="reader-controls"><button class="secondary" id="prev">← Previous</button><button class="quiet" id="toc">Contents</button><button class="primary" id="nxt">Next topic →</button></div><div class="reader-progress"><i></i></div>`);
- const book=$('.book');let n=Math.min(Math.max(0,start),last),finishTurn=null;book.append(sheet(n));
- const relayout=()=>layoutPoints(book.querySelector(':scope > .page:last-of-type'));
- stopWatching=watchPoints(book);relayout();
+ const sheet=n=>{const el=document.createElement('article');el.className='page';if(editingTopic&&n>0){el.classList.add('editing');openEditor(el,n-1);return el}try{el.innerHTML=n?topic(n):overview()}catch(e){console.error(e);el.innerHTML=`<h1>This page could not be opened</h1><p>${esc(e.message)}</p>`;return el}if(n>0)loadTopicImage(d,n-1,el.querySelector('.topic-visual'));return el};
+ show(`<div class="dr-root"><div class="reader-top"><button type="button" class="dr-icon" id="back" aria-label="Back to library" title="Library">←</button><div class="reader-heading"><div class="reader-title">${dayName(d.date)}</div><div class="reader-count" aria-live="polite"></div></div><div class="reader-tools"><button type="button" id="bookmark" aria-label="Save topic">☆</button><details class="dr-pop dr-look"><summary aria-label="Text size and colour" title="Text size and colour">Aa</summary><div><span>Text size</span><div class="dr-seg"><button type="button" data-size="-1" aria-label="Smaller text">A−</button><button type="button" data-size="1" aria-label="Larger text">A+</button></div><span>Page colour</span><div class="dr-seg">${THEMES.map(([k,name])=>`<button type="button" data-theme="${k}">${name}</button>`).join('')}</div></div></details><details class="dr-pop reader-more"><summary aria-label="More actions" title="More">⋯</summary><div><button type="button" id="notes-btn">📓 Notes</button><button type="button" id="edit-topic">✎ Edit topic</button><button type="button" id="move-topic">Move this topic to date…</button><button type="button" id="move-edition">Move this edition to date…</button><button type="button" id="del-topic">Delete topic</button><button type="button" id="del">Delete edition</button></div></details></div><div class="reader-progress"><i></i></div></div>
+ <div class="dr-body"><aside class="dr-rail" aria-label="Topics in this edition"></aside><div class="book"></div></div>
+ <div class="reader-controls"><button type="button" id="prev"></button><button type="button" id="toc">☰ Topics</button><button type="button" class="dr-primary" id="nxt"></button></div>
+ <dialog class="dr-drawer" aria-label="Topics in this edition"><header><strong>Topics</strong><button type="button" data-close aria-label="Close">✕</button></header><nav></nav></dialog></div>`);
+ const book=$('.book'),rail=$('.dr-rail'),drawer=$('.dr-drawer');let n=Math.min(Math.max(0,start),last),finishTurn=null;
+ const first=sheet(n);first.classList.add('dr-enter');book.append(first);
+ const list=()=>{const seen=readMarks(d.date);return `<button type="button" data-jump="0"${n===0?' class="on" aria-current="page"':''}><span class="dr-num">☰</span><span>All topics</span></button>`+d.items.map((x,i)=>`<button type="button" data-jump="${i+1}" class="${n===i+1?'on':''}${seen.has(x.title)?' seen':''}"${n===i+1?' aria-current="page"':''}><span class="dr-num">${seen.has(x.title)?'✓':num(i)}</span><span>${esc(x.title)}</span></button>`).join('')};
+ const drawRail=()=>{const top=rail.scrollTop;rail.innerHTML=list();rail.scrollTop=top;const on=rail.querySelector('.on');if(on){const r=rail.getBoundingClientRect(),o=on.getBoundingClientRect();if(o.top<r.top)rail.scrollTop-=r.top-o.top+8;else if(o.bottom>r.bottom)rail.scrollTop+=o.bottom-r.bottom+8}};
+ // Redraws the open page without losing the reader's place
+ const redraw=()=>{finishTurn?.();const top=book.querySelector('.page')?.scrollTop||0;book.replaceChildren(sheet(n));book.firstChild.scrollTop=top;mark()};
  const backFromEdit=()=>{if(confirm('Discard your changes?'))stopEditing(true);else openLayer(backFromEdit)};
- const stopEditing=fromBack=>{if(fromBack!==true)closeLayer();editingTopic=false;document.body.classList.remove('topic-editing');book.replaceChildren(sheet(n));relayout()};
+ const stopEditing=fromBack=>{if(fromBack!==true)closeLayer();editingTopic=false;document.body.classList.remove('topic-editing');redraw()};
  const openEditor=(el,at)=>topicEditor(el,{title:d.items[at].title,points:d.items[at].points||[],toast,cancel:stopEditing,save:async(title,points,shot)=>{
   const pic=shot?keepPicture(shot):'';
   const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===at?{...x,title,points,...(pic?{pic}:{})}:x);
@@ -214,12 +251,12 @@ function read(d,start=0){stopWatching();view='read';document.body.classList.remo
   const latest=days.find(x=>x.date===d.date)||d,items=[...latest.items];
   if(to<0||to>=items.length||to===from)return;
   items.splice(to,0,items.splice(from,1)[0]);latest.items=items;d.items=items;
-  const top=book.querySelector('.page').scrollTop;book.replaceChildren(sheet(0));book.querySelector('.page').scrollTop=top;
+  selectedForMove.clear();redraw();
   D.updateDoc(D.doc(col('days'),d.date),{items}).catch(e=>{console.error(e);toast('Could not save the new order. Please retry.')});
  };
  const changeLinks=async(at,change,message)=>{
   const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===at?{...x,notes:change(x.notes||[])}:x);
-  try{await settle(D.updateDoc(D.doc(col('days'),d.date),{items}));latest.items=items;d.items=items;book.replaceChildren(sheet(n));relayout();toast(message)}
+  try{await settle(D.updateDoc(D.doc(col('days'),d.date),{items}));latest.items=items;d.items=items;redraw();toast(message)}
   catch(e){console.error(e);toast('Could not save the link. Please retry.')}
  };
  const near=k=>days[days.findIndex(x=>x.date===d.date)+k];
@@ -252,28 +289,51 @@ function read(d,start=0){stopWatching();view='read';document.body.classList.remo
  const changeNotes=async(at,change,message)=>{
   finishTurn?.();
   const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===at?{...x,extraPoints:change([...(x.extraPoints||[])])}:x);
-  try{await settle(D.updateDoc(D.doc(col('days'),d.date),{items}));latest.items=items;d.items=items;book.replaceChildren(sheet(n));relayout();toast(message)}
+  try{await settle(D.updateDoc(D.doc(col('days'),d.date),{items}));latest.items=items;d.items=items;redraw();toast(message)}
   catch(e){console.error(e);toast('Could not save your note. Check your connection and retry.')}
  };
 
- const mark=()=>{$('#prev').disabled=n===0&&!near(-1);$('#prev').textContent=n===0&&near(-1)?'Previous day':'Previous';$('#nxt').disabled=n===last&&!near(1);$('#nxt').textContent=n===last&&near(1)?'Next day':'Next page';$('.reader-progress i').style.transform=`scaleX(${last?n/last:1})`;$('#bookmark').hidden=n===0;$('#edit-topic').hidden=n===0;$('#del-topic').hidden=n===0;$('#move-topic').hidden=n===0;$('#bookmark').textContent=n>0&&d.items[n-1].bookmarked?'★ Saved topic':'☆ Save topic'};
+ const mark=()=>{
+  const back=n===0&&near(-1),on=n===last&&near(1);
+  $('#prev').disabled=n===0&&!near(-1);$('#prev').textContent=back?'‹ Previous day':'‹ Previous';
+  $('#nxt').disabled=n===last&&!near(1);$('#nxt').textContent=on?'Next day ›':n===0?'Start ›':'Next ›';
+  $('.reader-count').textContent=n?`${n} of ${last}`:`${last} ${last===1?'topic':'topics'}`;
+  $('.reader-progress i').style.transform=`scaleX(${last?n/last:1})`;
+  for(const id of ['bookmark','edit-topic','del-topic','move-topic'])$('#'+id).hidden=n===0;
+  const saved=n>0&&!!d.items[n-1].bookmarked,star=$('#bookmark');star.textContent=saved?'★':'☆';star.setAttribute('aria-pressed',saved);star.title=saved?'Saved topic':'Save topic';
+  document.body.classList.toggle('dr-overview',n===0);
+  document.querySelectorAll('[data-theme]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.theme===prefs.theme));
+  $('[data-size="-1"]').disabled=prefs.size<=0;$('[data-size="1"]').disabled=prefs.size>=SIZES.length-1;
+  if(n>0)markRead(d.date,d.items[n-1].title);
+  drawRail();
+ };
  const updateMoveSelection=()=>{const count=selectedForMove.size,label=book.querySelector('.edition-select-count'),move=book.querySelector('[data-move-selected]'),all=book.querySelector('[data-select-all]');if(label)label.textContent=`${count} selected`;if(move)move.disabled=!count;if(all)all.textContent=count===d.items.length?'Clear selection':'Select all'};
  const go2=to=>{
   if(editingTopic||to<0||to>last||to===n)return;
   finishTurn?.();
-  const fwd=to>n,old=book.querySelector(':scope>.page'),el=sheet(to);n=to;topicShown(n);mark();book.append(el);layoutPoints(el);
-  if(matchMedia('(prefers-reduced-motion:reduce)').matches){old.remove();return}
-  finishTurn=curl(book,fwd?old:el,fwd,()=>{old.remove();finishTurn=null});
+  const fwd=to>n,old=book.querySelector(':scope>.page'),el=sheet(to);n=to;el.classList.add('dr-enter');topicShown(n);book.append(el);mark();
+  if(calm()){old.remove();return}
+  finishTurn=glide(old,el,fwd,()=>{old.remove();finishTurn=null});
  };
  flip=step=>{if(editingTopic)return;const to=n+step;if(to>=0&&to<=last)return go2(to);const o=near(step);if(o&&!finishTurn)read(o,step<0?o.items.length:0)};mark();
- $('#prev').onclick=()=>flip(-1);$('#nxt').onclick=()=>flip(1);$('#toc').onclick=()=>go2(0);
- $('#edit-topic').onclick=()=>{if(n===0)return;finishTurn?.();editingTopic=true;openLayer(backFromEdit);document.body.classList.add('topic-editing');book.replaceChildren(sheet(n));relayout();scrollTo(0,0)};
+ $('#prev').onclick=()=>flip(-1);$('#nxt').onclick=()=>flip(1);
+ const jumpTo=e=>{const b=e.target.closest('[data-jump]');if(b)go2(+b.dataset.jump);return b};
+ rail.onclick=jumpTo;
+ // On a phone the topic list is a sheet that slides up
+ $('#toc').onclick=()=>{drawer.querySelector('nav').innerHTML=list();drawer.showModal();drawer.querySelector('.on')?.scrollIntoView({block:'center'})};
+ drawer.onclick=e=>{if(e.target===drawer||e.target.closest('[data-close]')||jumpTo(e))drawer.close()};
+ const closePops=except=>document.querySelectorAll('.dr-pop[open]').forEach(p=>{if(p!==except)p.open=false});
+ const outside=e=>closePops(e.target.closest('.dr-pop'));
+ document.addEventListener('click',outside);stopWatching=()=>document.removeEventListener('click',outside);
+ $('.reader-more>div').onclick=()=>closePops();
+ $('.dr-look>div').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.size)prefs.size=Math.max(0,Math.min(SIZES.length-1,prefs.size+ +b.dataset.size));else prefs.theme=b.dataset.theme;savePrefs();mark()};
+ $('#edit-topic').onclick=()=>{if(n===0)return;finishTurn?.();editingTopic=true;openLayer(backFromEdit);document.body.classList.add('topic-editing');book.replaceChildren(sheet(n));scrollTo(0,0)};
  $('#bookmark').onclick=async()=>{if(n===0)return;const latest=days.find(x=>x.date===d.date)||d,items=latest.items.map((x,i)=>i===n-1?{...x,bookmarked:!x.bookmarked}:x);latest.items=items;d.items=items;mark();try{await settle(D.updateDoc(D.doc(col('days'),d.date),{items}));toast(items[n-1].bookmarked?'Topic saved for revision.':'Topic removed from saved topics.')}catch(e){console.error(e);toast('Could not save this topic. Please retry.')}};
  book.onchange=e=>{const pick=e.target.closest('[data-select-topic]');if(pick){const index=+pick.dataset.selectTopic;if(pick.checked)selectedForMove.add(index);else selectedForMove.delete(index);updateMoveSelection();return}const s=e.target.closest('[data-pos]');if(s)moveTopic(+s.dataset.pos,+s.value);const l=e.target.closest('[data-link]');if(l?.value){finishTurn?.();changeLinks(n-1,a=>[...new Set([...a,l.value])],'Note linked.')}};
  book.onclick=e=>{
   if(e.target.closest('[data-select-all]')){if(selectedForMove.size===d.items.length)selectedForMove.clear();else d.items.forEach((_,i)=>selectedForMove.add(i));book.querySelectorAll('[data-select-topic]').forEach(c=>c.checked=selectedForMove.has(+c.dataset.selectTopic));updateMoveSelection();return}
   if(e.target.closest('[data-move-selected]')){moveToDate([...selectedForMove].sort((a,b)=>a-b));return}
-  if(e.target.closest('[data-arrange]')){arranging=!arranging;book.replaceChildren(sheet(0));return}
+  if(e.target.closest('[data-arrange]')){arranging=!arranging;redraw();return}
   const move=e.target.closest('[data-move]');if(move){const [i,k]=move.dataset.move.split(',').map(Number);moveTopic(i,i+k);return}
   const note_=e.target.closest('[data-note]');if(note_)return openNotes(note_.dataset.note);
   const un=e.target.closest('[data-unlink]');if(un)return changeLinks(n-1,a=>a.filter(id=>id!==un.dataset.unlink),'Note unlinked.');
@@ -284,11 +344,12 @@ function read(d,start=0){stopWatching();view='read';document.body.classList.remo
    const k=+note.dataset.mine,at=n-1;
    if(e.target.closest('[data-mine-edit]')){note.innerHTML=`<form class="mine-form"><textarea maxlength="1200" required aria-label="Edit your note">${esc(d.items[at].extraPoints[k])}</textarea><span class="mine-actions"><button type="submit" class="primary">Save</button><button type="button" data-mine-cancel>Cancel</button></span></form>`;note.querySelector('textarea').focus();return}
    if(e.target.closest('[data-mine-del]')){if(confirm('Delete this note?'))changeNotes(at,list=>list.filter((_,i)=>i!==k),'Note deleted.');return}
-   if(e.target.closest('[data-mine-cancel]')){book.replaceChildren(sheet(n));relayout();return}
+   if(e.target.closest('[data-mine-cancel]')){redraw();return}
   }
+  if(e.target.closest('[data-flip]'))return flip(1);
   const t=e.target.closest('[data-p]');if(t)go2(+t.dataset.p);};
  book.onsubmit=async e=>{if(e.target.matches('.image-search-form')){e.preventDefault();const term=e.target.querySelector('.image-query').value.trim();if(term)loadTopicImage(d,n-1,e.target.closest('.topic-visual'),true,term);return}if(!e.target.matches('.point-form,.mine-form'))return;e.preventDefault();const text=e.target.querySelector('textarea').value.trim();if(!text)return;if(e.target.matches('.mine-form')){const k=+e.target.closest('li.mine').dataset.mine;changeNotes(n-1,list=>(list[k]=text,list),'Note updated.')}else changeNotes(n-1,list=>[...list,text],'Your note was added.')};
- let x0,y0;book.ontouchstart=e=>{x0=e.target.closest('textarea,input,select,.topic-note-tags,.arrange')?NaN:e.touches[0].clientX;y0=e.touches[0].clientY};
+ let x0,y0;book.ontouchstart=e=>{x0=e.target.closest('textarea,input,select,.topic-note-tags,.dr-manage')?NaN:e.touches[0].clientX;y0=e.touches[0].clientY};
  book.ontouchend=e=>{const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5)flip(dx<0?1:-1)};
  $('#del-topic').onclick=async()=>{
   if(n===0)return;finishTurn?.();
