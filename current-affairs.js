@@ -1,5 +1,6 @@
 // Add Current Affairs: title and content, each typed or read from a cropped image, in either order.
 import {allDrafts,putDraft,removeDraft} from './drafts.js';
+import {cleanLines,toPoints,onlyNew} from './ocr-text.js';
 
 const OCR_URL='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
 const PARTS=[
@@ -17,22 +18,25 @@ function loadOcr(){
  });
 }
 
-// Removes video-banner text and stray slide numbers. "LIVE" is matched in capitals only,
-// so an ordinary sentence containing "live" is not cut off.
-const cleanLines=raw=>raw.split(/\r?\n/).map(l=>l
- .replace(/LIVE CURRENT AFFAIRS BY.*?(?=LIVE AT|$)/i,' ')
- .replace(/LIVE AT\s+\d{1,2}:\d{2}(?:\s*[AP]M)?/i,' ')
- .replace(/\bLIVE\b.*$/,'')
- .replace(/^\d{1,3}(?:\s+\d{1,3})+\s*/,'')
- .replace(/\s+/g,' ').trim())
- .filter(l=>l&&!/^(?:\d{1,3}|Revision\s*\/?|Current Affairs|Important Days\s*\/?)$/i.test(l));
-
-// One point per line. A line starting with a small letter is the wrapped end of the line above.
-const toPoints=lines=>lines.reduce((out,l)=>{
- if(out.length&&/^[a-z]/.test(l))out[out.length-1]+=' '+l;
- else out.push(l.replace(/^[•●▪◦‣»*-]\s*/,''));
- return out;
-},[]).join('\n');
+// One text reader is kept ready, so only the first reading has to load it. Readings run one at a time.
+let worker,queue=Promise.resolve(),report=()=>{};
+function recognize(canvas,progress){
+ const job=queue.then(async()=>{
+  await loadOcr();
+  report=progress;
+  worker??=window.Tesseract.createWorker('eng',1,{logger:m=>report(m)}).catch(e=>{worker=null;throw e});
+  return (await worker).recognize(canvas);
+ });
+ queue=job.catch(()=>{});
+ return job;
+}
+// Text recognition reads dark letters on a light page best: grey it, and turn dark slides over.
+function sharpen(ctx,w,h){
+ const img=ctx.getImageData(0,0,w,h),d=img.data;let sum=0;
+ for(let i=0;i<d.length;i+=4){d[i]=d[i+1]=d[i+2]=.3*d[i]+.59*d[i+1]+.11*d[i+2];sum+=d[i]}
+ if(sum/(d.length/4)<115)for(let i=0;i<d.length;i+=4)d[i]=d[i+1]=d[i+2]=255-d[i];
+ ctx.putImageData(img,0,0);
+}
 
 // Phones (upright or sideways): the page scrolls normally and the whole screenshot is shown before cropping.
 const PHONE='(max-width:799px), (pointer:coarse) and (max-height:600px)';
@@ -147,20 +151,22 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate,ke
  </div>
  <div class="ca-pages">Loading your screenshots…</div></div>`;
  const root=host.querySelector('.ca-book'),pages=root.querySelector('.ca-pages'),chips=root.querySelector('.ca-chips');
- let drafts=[],at=0,lastId=0,warned=false;
+ let drafts=[],at=0,lastId=0,warned=false,chosenDate='';
  const built=new Map();
 
  const warn=e=>{console.error(e);if(!warned){warned=true;toast('This browser cannot keep screenshots. Save them before leaving this screen.')}};
  const persist=d=>{
   clearTimeout(d.timer);
-  if(!drafts.includes(d)||!root.isConnected)return;
+  // Also runs just after leaving the screen, so the last words typed are not lost.
+  if(!drafts.includes(d))return;
   const {id,date,title,content,images,shot}=d;
   (isEmpty(d)?removeDraft(id):putDraft({id,date,title,content,images,shot})).catch(warn);
  };
  const later=d=>{clearTimeout(d.timer);d.timer=setTimeout(persist,300,d)};
  const newDraft=()=>{
   lastId=Math.max(Date.now(),lastId+1);
-  const d={id:lastId,date:drafts.at(-1)?.date||today(),title:'',content:'',images:{}};
+  const prev=drafts.at(-1),sameDay=prev&&new Date(prev.id).toDateString()===new Date().toDateString();
+  const d={id:lastId,date:sameDay?prev.date:chosenDate||today(),title:'',content:'',images:{}};
   drafts.push(d);return d;
  };
 
@@ -192,7 +198,7 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate,ke
   title.removeAttribute('id');content.removeAttribute('id');title.name='title';content.name='content';
   title.value=d.title;content.value=d.content;date.value=d.date;
   const changed=()=>{d.title=title.value;d.content=content.value;d.date=date.value;later(d);bar()};
-  form.oninput=changed;date.onchange=changed;
+  form.oninput=changed;date.onchange=()=>{chosenDate=date.value;changed()};
   form.querySelectorAll('.ca-part').forEach(part=>{
    const key=part.dataset.part;
    parts[key]=setup(part,{busy,toast,changed,keep:blob=>{if(blob)d.images[key]=blob;else delete d.images[key];persist(d);bar()},picture:data=>{
@@ -208,7 +214,7 @@ export function currentAffairsView(host,{toast,popup,save,back,today,fullDate,ke
 
   form.onsubmit=async e=>{
    e.preventDefault();
-   const heading=title.value.trim()||(d.shot?'Picture note':''),day=date.value,points=content.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+   const heading=title.value.trim()||(d.shot?'Picture note':''),day=date.value,points=content.value.split(/\r?\n/).map(x=>x.replace(/^\s*[•●▪◦‣*-]\s*/,'').trim()).filter(Boolean);
    if(busy.size)return toast('Wait for the image to finish reading.');
    if(!heading)return toast('Enter a title.');
    if(!day)return toast('Choose the edition date.');
@@ -395,8 +401,8 @@ function setup(part,{busy,toast,keep,changed,picture}){
 
  part.querySelectorAll('input[type=file]').forEach(i=>i.onchange=()=>{if(i.files[0])setImage(i.files[0]);i.value=''});
  drop.onclick=e=>{if(!e.target.closest('label'))drop.focus()};
- drop.ondragover=e=>e.preventDefault();
- drop.ondrop=e=>{e.preventDefault();setImage(e.dataTransfer.files[0])};
+ part.ondragover=e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()};
+ part.ondrop=e=>{const file=e.dataTransfer.files[0];if(file){e.preventDefault();setImage(file)}};
 
  const point=e=>{const r=canvas.getBoundingClientRect();return {x:clamp((e.clientX-r.left)*canvas.width/r.width,0,canvas.width),y:clamp((e.clientY-r.top)*canvas.height/r.height,0,canvas.height)}};
  // Which part of the crop is under the pointer: a resize handle (-1, 0, 1 on each axis), the inside, or nothing.
@@ -476,18 +482,20 @@ function setup(part,{busy,toast,keep,changed,picture}){
   const out=document.createElement('canvas');out.width=Math.max(1,Math.round(sw*zoom));out.height=Math.max(1,Math.round(sh*zoom));
   const o=out.getContext('2d');o.fillStyle='#fff';o.fillRect(0,0,out.width,out.height);
   o.drawImage(image,c.x*ratio,c.y*ratio,sw,sh,0,0,out.width,out.height);
+  sharpen(o,out.width,out.height);
   busy.add(key);status.textContent='Loading text recognition…';
   try{
-   await loadOcr();
-   const result=await window.Tesseract.recognize(out,'eng',{logger:m=>{if(mine===version&&m.status==='recognizing text')status.textContent=`Reading image… ${Math.round((m.progress||0)*100)}%`}});
+   const result=await recognize(out,m=>{if(mine===version&&m.status==='recognizing text')status.textContent=`Reading image… ${Math.round((m.progress||0)*100)}%`});
    if(mine!==version||again)return;
    const lines=cleanLines(result.data.text);
    if(!lines.length)throw Error('No text found. Try a clearer or larger crop.');
-   const text=key==='title'?lines.join(' '):toPoints(lines);
+   let text=key==='title'?lines.join(' '):toPoints(lines);
    // The words go where the cursor is. Adjusting the same crop again swaps the last reading in place.
    const adjusting=!fresh&&lastRead&&field.value.slice(lastAt,lastAt+lastRead.length)===lastRead;
    const from=adjusting?lastAt:field.selectionStart,to=adjusting?lastAt+lastRead.length:field.selectionEnd;
    const head=field.value.slice(0,from),tail=field.value.slice(to);
+   text=onlyNew(head+'\n'+tail,text,key==='title');
+   if(!text){status.textContent='Those words are already in the box, so nothing was added.';return}
    const lineEnd=key==='content'&&(!tail||tail.startsWith('\n'));
    const before=head&&!/\s$/.test(head)?(lineEnd?'\n':' '):'';
    const after=tail&&!/^\s/.test(tail)?(key==='content'&&(!head||head.endsWith('\n'))?'\n':' '):'';
