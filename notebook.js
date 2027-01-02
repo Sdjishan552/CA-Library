@@ -276,7 +276,7 @@ export function notebookView(app,ctx){
     if(f&&!`${c.title} ${text} ${tags.map(t=>t.label).join(' ')}`.toLowerCase().includes(f))return '';
     return `<button class="nb-box" data-open="${c.id}" draggable="true" aria-label="Drag to move ${esc(c.title||'Untitled')} into a file"><small>${c.pinned?'★ Pinned · ':''}Note ${number(c)}</small><strong>${esc(c.title||'Untitled')}</strong><span class="nb-date">${written(c)}</span>${c.image?`<img referrerpolicy="no-referrer" src="${esc(c.image)}" alt="">`:''}<p>${esc(text.slice(0,200))}</p>${c.files?.length?`<span class="nb-date">📎 ${c.files.length} ${c.files.length===1?'file':'files'}</span>`:''}${tags.length?`<span class="nb-chips">${tags.slice(0,3).map(t=>`<span>${esc(t.label.split(/[,:]/)[0])}</span>`).join('')}${tags.length>3?`<span>+${tags.length-3}</span>`:''}</span>`:''}</button>`;
    }).join('');
-   grid.innerHTML=files_+cards+(f?'':'<button class="nb-box nb-new" data-new><b>＋</b>New note</button>')||'<p>No note matches.</p>';
+   grid.innerHTML=(f?'':'<button class="nb-box nb-new" data-new><b>＋</b>New note</button>')+files_+cards||'<p>No note matches.</p>';
   };
   $('.nb-search').oninput=e=>{find=e.target.value;fill()};
   $('.nb-sort').onchange=e=>{sort=e.target.value;try{localStorage.setItem('nb-sort',sort)}catch{}fill()};
